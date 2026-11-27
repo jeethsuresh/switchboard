@@ -1,0 +1,11 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const call=async(action,value)=>{try {const result=await window.switchboard.invoke(action,value);$('message').textContent=action==='status'?`${result.state}${result.error?': '+result.error:''}`:action==='pair'?'Paired. This TV is saved for next time.':action.startsWith('send')?'Sent. Use TV status to check playback.':action==='discover'?'Finding TVs…':action==='forget'?'TV forgotten.':'Ready.';return result;}catch(e){$('message').textContent=e.message.replace(/^Error invoking remote method '[^']+': Error: /,'');}};
+window.switchboard.invoke('config').then(c=>{$('target').value=c.target;$('source').value=c.source;$('message').textContent=c.paired?'Saved TV ready. Open Streaming on the TV.':'Pair with your TV to begin.';if(c.paired)window.switchboard.invoke('discover').catch(()=>{});});
+$('pair').onclick=async()=>{if(await call('pair',{target:$('target').value,pin:$('pin').value}))$('pin').value='';};
+$('forget').onclick=async()=>{await call('forget');$('target').value='';$('pin').value='';};
+for(const action of ['discover','scan','sendPage','status'])$(action).onclick=()=>call(action);
+$('send').onclick=()=>call('send',$('source').value);$('browse').onclick=()=>call('browse',$('source').value);
+document.querySelectorAll('[data-control]').forEach(button=>button.onclick=()=>call('control',button.dataset.control));
+window.switchboard.onDiscovery(tv=>{if(tv.saved)$('target').value=tv.target;const button=document.createElement('button');button.textContent=`${tv.name} · ${tv.target}`;button.onclick=()=>{$('target').value=tv.target;};$('tvs').append(button);});
+window.switchboard.onMedia(item=>{if(item.reset){$('media').replaceChildren();return;}if($('media').querySelector('p'))$('media').replaceChildren();const button=document.createElement('button');const u=new URL(item.url);button.textContent=`Send video · ${u.hostname}${u.pathname}`;button.title=item.url;button.onclick=()=>call('sendMedia',item.url);$('media').append(button);});

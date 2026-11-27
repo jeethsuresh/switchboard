@@ -1,6 +1,15 @@
-# Switchboard TV 0.3.1
+# Switchboard TV 0.4.0
 
-Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Tested on the owner's Android 12 / API 31 TV. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No ads, analytics or background polling. PiP is optional experimental code, parked outside the normal launcher flow.
+Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Tested on the owner's Android 12 / API 31 TV. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
+
+## Streaming and sender apps
+
+**Streaming** sits beneath the HDMI buttons. Open it to wait for a paired Android,
+macOS, or Linux **Switchboard Send** app. Send a permanent YouTube/Twitch/page URL
+for fresh extraction and native TV playback, with SponsorBlock for YouTube VOD and
+filtering of marked Twitch ad segments. Senders also detect underlying HTML5 and
+legacy Flash-hosted media URLs. See [STREAMING.md](STREAMING.md) for installation,
+protocol, build commands, supported formats, and playback/advertising limitations.
 
 ## Home and quick controls
 
@@ -42,7 +51,7 @@ TCL keeps Google TV as preferred system Home on this firmware, even after set-ho
 
 ## Performance design
 
-* Native Java Views, fixed directional focus graph, no WebView or third-party UI framework.
+* Native Java Views and fixed directional focus graph. Media3 initializes only inside Streaming; WebView is confined to the separate Android sender.
 * The same Home view hierarchy is reused; app launches and returning Home do not rescan packages.
 * A process-wide background catalog discovers apps and decodes bounded 96×96 icons once. Package-change broadcasts invalidate app data; TV input callbacks refresh input data without reloading app icons.
 * No clock ticker, autoplay, remote media feed or periodic refresh loop. Only publisher-supplied show artwork is fetched and cached, off the UI thread. Recent ordering is applied on returning Home, so cards do not move while navigating.
@@ -54,7 +63,7 @@ Settings → **Experiments · parked** retains both HDMI-only PiP (no helper or 
 
 ## Build and install
 
-Requires JDK 17+, Android SDK platform 36 and Gradle 8.14.6; AGP 8.11.1. No third-party runtime dependencies.
+Requires JDK 17+, Android SDK platform 36 and Gradle 8.14.6; AGP 8.11.1. Streaming dependencies are pinned in app/build.gradle; ordinary launcher navigation does not start the receiver or media runtime.
 
 ```sh
 ./gradlew assembleDebug lintDebug

@@ -64,3 +64,17 @@ Build offline with cached tools:
 JDK is Android Studio's bundled JBR; ADB is $ANDROID_HOME/platform-tools/adb. The source is tracked at https://github.com/jeethsuresh/switchboard on main. Source archive excludes generated builds, local.properties, caches and private helper keys. The debug signing key remains outside the project in the existing development environment; retain it for compatible updates and run-as helper experimentation.
 
 The original development workspace also contains SwitchboardTV-0.2.0.apk, SwitchboardTV-source.zip and SwitchboardTV-home.png. Generated binaries and private connection details are not tracked in Git. APK SHA256: 72b48c6675ded01fb12302c09ca577dbd8e6a6c4f37e579ef708879cd46431d0.
+
+## Streaming work — 2026-11-27
+
+Version 0.4.0 adds an on-demand Streaming tile below HDMI 3, native Media3 receiver,
+YouTube/Twitch/generic yt-dlp resolution, SponsorBlock, marked Twitch HLS ad gaps,
+and separate Android/Electron sender apps. See STREAMING.md. Existing launcher,
+remote guard, Continue Watching, and parked PiP paths are retained. No physical TV
+was connected, awakened, installed, or modified during this implementation.
+
+Use the new tests/StreamingProbe only on an isolated emulator for fixture media
+validation. tests/run-device-tests.sh changes emulator navigation settings; do not
+run it on the owner's TV. Existing physical-TV privacy/signing/ADB instructions
+above still apply. Development APKs created on another host may use a different
+debug signing key; preserve the actual installed TV's signing identity for updates.
