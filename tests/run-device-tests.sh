@@ -6,11 +6,12 @@ task_adb="${ADB:-adb}"
 "$task_adb" install -r "$task_root/sender-android/build/outputs/apk/debug/sender-android-debug.apk"
 "$task_adb" install -r -t "$task_root/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
 "$task_adb" install -r -t "$task_root/sender-android/build/outputs/apk/androidTest/debug/sender-android-debug-androidTest.apk"
-"$task_adb" shell cmd overlay enable com.android.internal.systemui.navbar.gestural
+"$task_adb" shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural
 "$task_adb" shell settings put global window_animation_scale 0
 "$task_adb" shell settings put global transition_animation_scale 0
 "$task_adb" shell settings put global animator_duration_scale 0
 "$task_adb" shell input keyevent 82
+"$task_adb" shell cmd overlay lookup android android:integer/config_navBarInteractionMode
 for task_runner in ca.jeeth.switchboard.test/ca.jeeth.switchboard.StreamingProbe ca.jeeth.switchboard.sender.test/ca.jeeth.switchboard.sender.SenderProbe; do
     task_log="$(mktemp)"
     "$task_adb" shell am instrument -w "$task_runner" | tee "$task_log"

@@ -22,7 +22,7 @@ public final class SenderProbe extends Instrumentation {
     private String route()throws Exception{return ((DestinationHistory)field("history")).current();}
     private void open(String url)throws Exception{runOnMainSync(()->{try{Method m=SenderActivity.class.getDeclaredMethod("openBrowser",String.class);m.setAccessible(true);m.invoke(activity,url);}catch(Exception e){throw new RuntimeException(e);}});long until=SystemClock.uptimeMillis()+20000;while(SystemClock.uptimeMillis()<until){AtomicReference<Boolean> done=new AtomicReference<>(false);runOnMainSync(()->{try{done.set(((WebView)field("browser")).getProgress()==100);}catch(Exception e){throw new RuntimeException(e);}});if(done.get())break;Thread.sleep(100);}Thread.sleep(300);}
     private void gesture(boolean right,boolean cancel)throws Exception{
-        android.graphics.Rect bounds=activity.getWindowManager().getMaximumWindowMetrics().getBounds();int width=bounds.width(),height=bounds.height();float start=right?width-1:1,y=height*.55f;long down=SystemClock.uptimeMillis();
+        android.graphics.Rect bounds=activity.getWindowManager().getCurrentWindowMetrics().getBounds();int width=bounds.width(),height=bounds.height();float start=right?width-1:1,y=height*.55f;long down=SystemClock.uptimeMillis();
         inject(down,down,MotionEvent.ACTION_DOWN,start,y);
         for(int i=1;i<=12;i++){Thread.sleep(22);inject(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,start+(right?-1:1)*width*.42f*i/12,y);}
         inject(down,SystemClock.uptimeMillis(),cancel?MotionEvent.ACTION_CANCEL:MotionEvent.ACTION_UP,start+(right?-1:1)*width*.42f,y);Thread.sleep(700);waitForIdleSync();
@@ -31,9 +31,15 @@ public final class SenderProbe extends Instrumentation {
     private boolean ime() {AtomicReference<Boolean> v=new AtomicReference<>(false);runOnMainSync(()->{WindowInsets in=activity.getWindow().getDecorView().getRootWindowInsets();v.set(in!=null&&in.isVisible(WindowInsets.Type.ime()));});return v.get();}
     @Override public void onStart(){new Thread(()->{Bundle result=new Bundle();NanoHTTPD fixture=null;try{
         check(Build.VERSION.SDK_INT>=34,"API 34+ required");
+        getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_0);
         fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){return newFixedLengthResponse("<html><body>Navigation fixture</body></html>");}};fixture.start(1000,true);String base="http://127.0.0.1:"+fixture.getListeningPort();
         activity=(SenderActivity)startActivitySync(new Intent(getTargetContext(),SenderActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
-        open(base+"/a");open(base+"/b");gesture(false,false);check(route().equals(base+"/a"),"Left edge must go Back");gesture(true,false);check(route().equals(base+"/b"),"Right edge must go Forward");
+        open(base+"/a");open(base+"/b");
+        runOnMainSync(()->activity.getWindow().getInsetsController().hide(WindowInsets.Type.ime()));Thread.sleep(400);
+        check(!ime(),"Browser fixture keyboard must be closed before testing destination gestures");
+        int mode=activity.getResources().getIdentifier("config_navBarInteractionMode","integer","android");
+        check(mode!=0&&activity.getResources().getInteger(mode)==2,"Emulator must use system gesture navigation");
+        gesture(false,false);check(route().equals(base+"/a"),"Left edge must go Back; actual="+route()+", ime="+ime()+", bounds="+activity.getWindowManager().getCurrentWindowMetrics().getBounds());gesture(true,false);check(route().equals(base+"/b"),"Right edge must go Forward");
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);Thread.sleep(700);check(route().equals(base+"/a"),"Hardware Back must go Back");open(base+"/c");gesture(true,false);check(route().equals(base+"/c"),"New branch must clear Forward");gesture(false,false);check(route().equals(base+"/a"),"Back through branch");gesture(true,true);check(route().equals(base+"/a"),"Cancelled gesture must change nothing");
         AtomicReference<AlertDialog> dialog=new AtomicReference<>();runOnMainSync(()->dialog.set(new AlertDialog.Builder(activity).setMessage("Modal fixture").setPositiveButton("OK",null).show()));gesture(true,false);check(route().equals(base+"/a"),"Modal must block Forward");runOnMainSync(()->{if(dialog.get().isShowing())dialog.get().dismiss();});
         gesture(false,false);check(route().equals("home"),"Nested Back must return home");runOnMainSync(()->{try{EditText url=(EditText)field("url");url.requestFocus();((InputMethodManager)activity.getSystemService(Activity.INPUT_METHOD_SERVICE)).showSoftInput(url,InputMethodManager.SHOW_IMPLICIT);}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);check(ime(),"Keyboard fixture did not open");gesture(true,false);check(route().equals("home"),"Keyboard dismissal must precede Forward");check(!ime(),"Keyboard was not dismissed");gesture(true,false);check(route().equals(base+"/a"),"Forward after IME dismissal must restore page");
