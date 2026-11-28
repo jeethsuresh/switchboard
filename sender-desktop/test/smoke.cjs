@@ -6,7 +6,7 @@ const assert=require('node:assert/strict');const http=require('node:http');const
   if(req.url==='/page'){res.writeHead(200,{'Content-Type':'text/html','Set-Cookie':'fixture=media; Path=/'});res.end('<html><body><h1>Fixture video</h1><video controls src="/movie.mp4"></video></body></html>');return;}
   if(req.url==='/movie.mp4'){res.writeHead(200,{'Content-Type':'video/mp4'});res.end();return;}
   res.setHeader('Content-Type','application/json');
-  if(req.url==='/v1/pair'){assert.equal(JSON.parse(text).pin,'123456');res.end(JSON.stringify({id:'fixture-tv',token:'fixture-secret',protocol:1}));return;}
+  if(req.url==='/v1/join'){assert.equal(JSON.parse(text).name,'Desktop guest');res.end(JSON.stringify({id:'fixture-tv',token:'fixture-secret',name:'Desktop guest',protocol:1}));return;}
   assert.equal(req.headers.authorization,'Bearer fixture-secret');
   if(req.url==='/v1/play'){plays.push(JSON.parse(text));res.end('{"accepted":true}');return;}
   if(req.url==='/v1/control'){controls++;res.end('{"accepted":true}');return;}
@@ -16,7 +16,7 @@ const assert=require('node:assert/strict');const http=require('node:http');const
  try{
   app=await electron.launch({executablePath:process.env.SWITCHBOARD_SEND_EXECUTABLE ? path.resolve(process.env.SWITCHBOARD_SEND_EXECUTABLE) : require('electron'),args:['--no-sandbox','--disable-gpu',...(process.platform==='linux'?['--ozone-platform=x11']:[])],env:{...process.env,XDG_CONFIG_HOME:data,SWITCHBOARD_SEND_TEST_DATA:data},timeout:30000});
   const page=await app.firstWindow();await page.waitForLoadState('domcontentloaded');
-  await page.getByLabel('TV address').fill(base);await page.getByLabel('TV PIN').fill('123456');await page.getByRole('button',{name:'Pair once'}).click();await page.getByText('Paired. This TV is saved for next time.').waitFor();
+  await page.getByLabel('TV address').fill(base);await page.getByLabel('Your name').fill('Desktop guest');await page.getByRole('button',{name:'Join TV'}).click();await page.getByText('Joined. This TV is saved for next time.').waitFor();
   await page.getByLabel('Video or web page URL').fill('https://youtube.com/watch?v=fixture');await page.getByRole('button',{name:'Send to TV ↗'}).click();await page.getByText('Sent. Use TV status to check playback.').waitFor();assert.equal(plays[0].url,'https://youtube.com/watch?v=fixture');assert.equal(plays[0].sponsorBlock,true);
   await page.getByRole('button',{name:'Pause',exact:true}).click();await page.getByRole('button',{name:'TV status'}).click();await page.getByText('playing',{exact:true}).waitFor();assert.equal(controls,1);
   await page.getByLabel('Video or web page URL').fill(base+'/page');const opened=app.waitForEvent('window');await page.getByRole('button',{name:'Browse for video'}).click();const browser=await opened;await browser.waitForLoadState('domcontentloaded');

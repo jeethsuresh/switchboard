@@ -1,20 +1,25 @@
-# Switchboard TV 0.4.2
+# Switchboard TV 0.5.0
 
 Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Tested on the owner's Android 12 / API 31 TV. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
 
 ## Streaming and sender apps
 
 **Streaming** sits beneath the HDMI buttons. Scan its QR code to open the TV-hosted sender in a phone or desktop browser,
-then enter the on-screen PIN once. No sender app is required. The native Android,
+then choose a display name. No PIN is needed. No sender app is required. The native Android,
 macOS, and Linux **Switchboard Send** apps remain available for web media detection. Send a permanent YouTube/Twitch/page URL
 for fresh extraction and native TV playback, with SponsorBlock for YouTube VOD and
 filtering of marked Twitch ad segments. Native senders also detect underlying HTML5 and
 legacy Flash-hosted media URLs. See [STREAMING.md](STREAMING.md) for installation,
 protocol, build commands, supported formats, and playback/advertising limitations.
 
-The browser sender also has a **shared queue**: paired viewers can add, reorder,
+The browser sender also has a **shared queue**: joined viewers can add, reorder,
 remove and play queued videos. The TV saves pending original URLs and automatically
 plays the next item when a video finishes. Livestreams continue until **Next**.
+
+**Playlists** on Home opens saved named lists, the shared queue, and participants.
+During playback, the **Playlists** button opens the same manager in a side drawer
+without interrupting the video. Videos show their sender’s name. The TV and web
+sender offer **−10 s / +10 s** controls for seekable media.
 
 ## Home and quick controls
 
@@ -24,7 +29,7 @@ Home starts at the center. One press in each direction reaches:
 * **Right:** a **4×4 app grid**, ordered by recently used apps. Move past the right edge for the next page, or past the left edge of a later page to return. Channel Down / Up also changes pages. Empty slots allow adding shortcuts. Newly installed apps appear automatically; utility apps are kept in All apps by default.
 * **Up once:** **Recent app**, which opens the last used launchable app.
 * **Up twice:** a horizontal **Continue Watching** row above Recent app. Use Left / Right to browse published shows and OK to resume; Down returns to Recent app.
-* **Down:** **Settings**, including All apps, input/AirPlay/CEC shortcuts, remote mappings and the parked experiments.
+* **Down:** **Playlists**, then Down again for **Settings**, including All apps, input/AirPlay/CEC shortcuts, remote mappings and the parked experiments.
 
 Tap Home to return here. Hold the physical Home button for about half a second to open **Quick controls** above the current app or HDMI input. It uses the same directional layout and cached app icons. Back closes it and returns to the underlying screen. Opening an app or input from it intentionally switches to that selection. The owner verified overlay opening and Back behavior on the physical TV.
 

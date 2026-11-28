@@ -22,7 +22,7 @@ async function request(base, route, body, token = '') {
   const decoder = new TextDecoder();
   for (;;) { const {done, value} = await reader.read(); if (done) break; length += value.length; if (length > 65536) { await reader.cancel(); throw Error('Invalid TV response.'); } text += decoder.decode(value, {stream:true}); }
   const result = JSON.parse(text + decoder.decode());
-  if (!response.ok) throw Error(result.error || `TV returned ${response.status}.`);
+  if (!response.ok) { const error=Error(result.error || `TV returned ${response.status}.`); error.status=response.status; throw error; }
   return result;
 }
 function playBody(url, direct = false, headers = {}) {

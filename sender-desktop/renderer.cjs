@@ -1,9 +1,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const call=async(action,value)=>{try {const result=await window.switchboard.invoke(action,value);$('message').textContent=action==='status'?`${result.state}${result.error?': '+result.error:''}`:action==='pair'?'Paired. This TV is saved for next time.':action.startsWith('send')?'Sent. Use TV status to check playback.':action==='discover'?'Finding TVs…':action==='forget'?'TV forgotten.':'Ready.';return result;}catch(e){$('message').textContent=e.message.replace(/^Error invoking remote method '[^']+': Error: /,'');}};
-window.switchboard.invoke('config').then(c=>{$('target').value=c.target;$('source').value=c.source;$('message').textContent=c.paired?'Saved TV ready. Open Streaming on the TV.':'Pair with your TV to begin.';if(c.paired)window.switchboard.invoke('discover').catch(()=>{});});
-$('pair').onclick=async()=>{if(await call('pair',{target:$('target').value,pin:$('pin').value}))$('pin').value='';};
-$('forget').onclick=async()=>{await call('forget');$('target').value='';$('pin').value='';};
+const call=async(action,value)=>{try {const result=await window.switchboard.invoke(action,value);$('message').textContent=action==='status'?`${result.state}${result.error?': '+result.error:''}`:action==='pair'?'Joined. This TV is saved for next time.':action.startsWith('send')?'Sent. Use TV status to check playback.':action==='discover'?'Finding TVs…':action==='forget'?'TV forgotten.':'Ready.';return result;}catch(e){$('message').textContent=e.message.replace(/^Error invoking remote method '[^']+': Error: /,'');}};
+window.switchboard.invoke('config').then(c=>{$('target').value=c.target;$('name').value=c.name||'';$('source').value=c.source;$('message').textContent=c.paired?'Saved TV ready. Open Streaming on the TV.':'Join with your name to begin.';if(c.paired)window.switchboard.invoke('discover').catch(()=>{});});
+$('pair').onclick=()=>call('pair',{target:$('target').value,name:$('name').value});
+$('forget').onclick=async()=>{await call('forget');$('target').value='';$('name').value='';};
 for(const action of ['discover','scan','sendPage','status'])$(action).onclick=()=>call(action);
 $('send').onclick=()=>call('send',$('source').value);$('browse').onclick=()=>call('browse',$('source').value);
 document.querySelectorAll('[data-control]').forEach(button=>button.onclick=()=>call('control',button.dataset.control));

@@ -28,7 +28,7 @@ public final class StreamingProbe extends Instrumentation {
         HttpURLConnection page=(HttpURLConnection)new URL("http://127.0.0.1:8787/").openConnection();
         page.setConnectTimeout(5000);page.setReadTimeout(5000);
         try {check(page.getResponseCode()==200,"Bundled web sender unavailable on Android");try(InputStream in=page.getInputStream()){ByteArrayOutputStream html=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;while((n=in.read(buffer))!=-1)html.write(buffer,0,n);check(html.toString("UTF-8").contains("id=\"pair-form\""),"Sender assets missing in APK");}}finally{page.disconnect();}
-        ReceiverServer receiver=(ReceiverServer)field(activity,"server");String token=post("/v1/pair",new JSONObject().put("pin",receiver.pin()).put("clientId","instrumentation-probe"),null).getString("token");
+        ReceiverServer receiver=(ReceiverServer)field(activity,"server");String token=post("/v1/pair",new JSONObject().put("name","Fixture tester").put("clientId",java.util.UUID.randomUUID().toString()),null).getString("token");
         post("/v1/play",new JSONObject().put("requestId","probe-video").put("url","http://127.0.0.1:"+fixture.getListeningPort()+"/video.mp4").put("direct",true),token);
         Activity target=activity;AtomicReference<ExoPlayer> current=new AtomicReference<>();long deadline=SystemClock.uptimeMillis()+45000;boolean played=false;
         while(SystemClock.uptimeMillis()<deadline){runOnMainSync(()->{try{ExoPlayer p=(ExoPlayer)field(target,"player");current.set(p);}catch(Exception e){throw new RuntimeException(e);}});AtomicReference<Boolean> moving=new AtomicReference<>(false);runOnMainSync(()->{ExoPlayer p=current.get();moving.set(p!=null&&p.getCurrentPosition()>500);});if(moving.get()){played=true;break;}Thread.sleep(200);}
@@ -36,11 +36,12 @@ public final class StreamingProbe extends Instrumentation {
         post("/v1/control",new JSONObject().put("requestId","probe-pause").put("command","pause"),token);Thread.sleep(300);runOnMainSync(()->check(!current.get().getPlayWhenReady(),"Pause was ignored"));
         post("/v1/control",new JSONObject().put("requestId","probe-stop").put("command","stop"),token);Thread.sleep(300);runOnMainSync(()->{try{check(field(target,"player")==null,"Stop retained player");}catch(Exception e){throw new RuntimeException(e);}});
         QueuePlaybackCheck.run(this,(StreamingActivity)target,token,"http://127.0.0.1:"+fixture.getListeningPort());
-        runOnMainSync(target::finish);waitForIdleSync();
+        activity=TvInterfaceCheck.run(this,(StreamingActivity)target);Activity endTarget=activity;
+        runOnMainSync(endTarget::finish);waitForIdleSync();
         long exitDeadline=SystemClock.uptimeMillis()+5000;AtomicReference<Boolean> destroyed=new AtomicReference<>(false);
-        while(SystemClock.uptimeMillis()<exitDeadline){runOnMainSync(()->destroyed.set(target.isDestroyed()));if(destroyed.get())break;Thread.sleep(100);}
+        while(SystemClock.uptimeMillis()<exitDeadline){runOnMainSync(()->destroyed.set(endTarget.isDestroyed()));if(destroyed.get())break;Thread.sleep(100);}
         check(destroyed.get(),"Streaming Activity did not finish");
         try{new Socket("127.0.0.1",8787).close();throw new AssertionError("Receiver still listening after exit");}catch(ConnectException expected){}
-        result.putString("streaming","Native MP4, authenticated controls, queue order/completion/Next/stop, and listener shutdown passed");finish(Activity.RESULT_OK,result);
+        result.putString("streaming","Native MP4, authenticated controls, queue order/completion/Next/stop, TV seek buttons, playlist drawer/Home dialogs, and listener shutdown passed");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null){Activity a=activity;runOnMainSync(a::finish);}}},"stream-probe").start();}
 }

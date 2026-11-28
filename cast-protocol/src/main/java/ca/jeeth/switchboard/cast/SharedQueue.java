@@ -9,6 +9,7 @@ public final class SharedQueue {
     private final ReceiverServer.Storage storage;
     private final List<JSONObject> items=new ArrayList<>();
     private long revision;
+    public synchronized long revision(){return revision;}
     public static final class Conflict extends IllegalArgumentException {public Conflict(){super("The queue changed. Refresh and try again.");}}
     public SharedQueue(ReceiverServer.Storage storage){this.storage=storage;
         try{JSONObject saved=new JSONObject(storage.get("queue"));revision=Math.max(0,saved.optLong("revision"));JSONArray list=saved.getJSONArray("items");
@@ -19,9 +20,10 @@ public final class SharedQueue {
             }catch(Exception invalid){/* Ignore malformed saved entries. */}
         }catch(Exception empty){/* A new TV starts with an empty queue. */}
     }
-    private JSONObject entry(String id,JSONObject request){
+    static JSONObject entry(String id,JSONObject request){
         String title=request.optString("title","").trim();if(title.length()>200)throw new IllegalArgumentException("Title too long");
-        return new JSONObject().put("id",id).put("url",MediaUrl.require(request.getString("url"))).put("title",title).put("sponsorBlock",request.optBoolean("sponsorBlock",true));
+        String sender=request.optString("senderName","Guest");if(sender.length()>40)sender=sender.substring(0,40);
+        return new JSONObject().put("id",id).put("url",MediaUrl.require(request.getString("url"))).put("title",title).put("sponsorBlock",request.optBoolean("sponsorBlock",true)).put("senderId",request.optString("senderId","")).put("senderName",sender);
     }
     public synchronized JSONObject snapshot(){JSONArray list=new JSONArray();for(JSONObject item:items)list.put(new JSONObject(item.toString()));return new JSONObject().put("revision",revision).put("items",list).put("limit",LIMIT);}
     private void save(){revision++;storage.put("queue",snapshot().toString());}
@@ -53,4 +55,9 @@ public final class SharedQueue {
         return new JSONObject(item.toString()).put("command","play");
     }
     public synchronized JSONObject takeSelected(String id,long expected){if(expected!=revision)throw new Conflict();return take(id);}
+    public synchronized void copyFrom(JSONArray source,boolean append){
+        if(source.length()+(append?items.size():0)>LIMIT)throw new IllegalArgumentException("Queue is full (100 videos)");
+        List<JSONObject> copy=new ArrayList<>();for(int i=0;i<source.length();i++)copy.add(entry(UUID.randomUUID().toString(),source.getJSONObject(i)));
+        if(!append)items.clear();items.addAll(copy);save();
+    }
 }

@@ -23,11 +23,11 @@ public final class WebSenderFixture {
         });
         server.start(2000,true);
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop));
-        System.out.println(new JSONObject().put("event","ready").put("url","http://127.0.0.1:"+server.getListeningPort()).put("pin",server.pin()));System.out.flush();
+        System.out.println(new JSONObject().put("event","ready").put("url","http://127.0.0.1:"+server.getListeningPort()));System.out.flush();
         try(Scanner input=new Scanner(System.in)){
             while(input.hasNextLine()) {
                 String command=input.nextLine();if(command.equals("stop"))break;
-                if(command.equals("revoke")){server.revoke();System.out.println(new JSONObject().put("event","revoked").put("pin",server.pin()));System.out.flush();}
+                if(command.equals("revoke")){server.revoke();System.out.println(new JSONObject().put("event","revoked"));System.out.flush();}
             }
         }finally{server.stop();}
     }

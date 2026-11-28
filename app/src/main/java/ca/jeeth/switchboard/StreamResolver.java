@@ -12,10 +12,31 @@ import java.net.*;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.*;
+import android.os.SystemClock;
 
 /** Extract fresh media URLs on the TV: signed CDN links never become saved destinations. */
 @androidx.media3.common.util.UnstableApi
 final class StreamResolver {
+    private static final ExecutorService maintenance=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"stream-warmup");t.setDaemon(true);return t;});
+    private static final LinkedHashMap<String,JSONObject> cache=new LinkedHashMap<>(8,.75f,true);
+    private static final Map<String,Long> expires=new HashMap<>();
+    private static volatile boolean runtimeReady;
+    private static boolean warming;
+    static synchronized void warm(Context context){if(warming)return;warming=true;Context app=context.getApplicationContext();maintenance.execute(()->{try{YoutubeDL.getInstance().init(app);runtimeReady=true;
+        android.content.SharedPreferences prefs=app.getSharedPreferences("stream-extractor",Context.MODE_PRIVATE);
+        if(System.currentTimeMillis()-prefs.getLong("updated",0)>86400000L){YoutubeDL.getInstance().updateYoutubeDL(app,YoutubeDL.UpdateChannel._STABLE);prefs.edit().putLong("updated",System.currentTimeMillis()).apply();}
+    }catch(Exception ignored){}finally{synchronized(StreamResolver.class){warming=false;}}});}
+    static synchronized void invalidate(String url){cache.remove(url);expires.remove(url);}
+    static synchronized void clearCache(){cache.clear();expires.clear();}
+    private static synchronized JSONObject cached(String url)throws Exception{if(expires.getOrDefault(url,0L)<SystemClock.elapsedRealtime()){invalidate(url);return null;}JSONObject saved=cache.get(url);return saved==null?null:new JSONObject(saved.toString()).put("_cacheHit",true);}
+    private static synchronized void remember(String url,JSONObject info)throws Exception{
+        JSONObject small=new JSONObject();for(String key:new String[]{"id","title","duration","is_live","extractor_key","requested_formats","url","http_headers","protocol","filesize","downloader_options","height","vcodec","acodec","_resolver"})if(info.has(key))small.put(key,info.get(key));
+        cache.put(url,small);expires.put(url,SystemClock.elapsedRealtime()+(info.optBoolean("is_live")?30000:300000));
+        while(cache.size()>8){String first=cache.keySet().iterator().next();cache.remove(first);expires.remove(first);}
+    }
+    static void prefetch(Context context,JSONObject request){String url=request.optString("url");if(url.isEmpty()||MediaUrl.direct(url))return;maintenance.execute(()->{try{if(cached(url)!=null)return;JSONObject info=NativeStreams.resolve(context.getApplicationContext(),url);remember(url,info);}catch(Exception ignored){}});}
+
     static final class Result {
         final JSONObject info;
         final MediaSource source;
@@ -28,17 +49,18 @@ final class StreamResolver {
         JSONObject info;
         if(request.optBoolean("direct")||MediaUrl.direct(url)) info=new JSONObject().put("url",url).put("title",request.optString("title","Video"));
         else {
-            YoutubeDL.getInstance().init(context);
-            android.content.SharedPreferences extractor=context.getSharedPreferences("stream-extractor",Context.MODE_PRIVATE);
-            if(System.currentTimeMillis()-extractor.getLong("updated",0)>86400000L) {
-                try { YoutubeDL.getInstance().updateYoutubeDL(context,YoutubeDL.UpdateChannel._STABLE);extractor.edit().putLong("updated",System.currentTimeMillis()).apply(); }
-                catch(Exception ignored) { /* Bundled extractor remains usable offline. */ }
+            long start=SystemClock.elapsedRealtime();info=request.optBoolean("_fullExtractor")?null:cached(url);
+            if(info==null&&!request.optBoolean("_fullExtractor"))try{info=NativeStreams.resolve(context,url);}catch(InterruptedException cancelled){throw cancelled;}catch(Exception unsupported){/* The maintained extractor covers challenges, clips and other sites. */}
+            if(info==null){
+                if(!runtimeReady){YoutubeDL.getInstance().init(context);runtimeReady=true;}
+                YoutubeDLRequest query=new YoutubeDLRequest(url);
+                query.addOption("--remote-components","ejs:github").addOption("--dump-single-json").addOption("--skip-download").addOption("--no-playlist")
+                    .addOption("--socket-timeout",15).addOption("--retries",1).addOption("--extractor-retries",1)
+                    .addOption("-f","bv[height<=2160]+ba/b[height<=2160]/b");
+                info=new JSONObject(YoutubeDL.getInstance().execute(query,processId,null).getOut()).put("_resolver","yt-dlp");
             }
-            YoutubeDLRequest query=new YoutubeDLRequest(url);
-            query.addOption("--remote-components","ejs:github").addOption("--dump-single-json").addOption("--skip-download").addOption("--no-playlist")
-                .addOption("--socket-timeout",15).addOption("--retries",1).addOption("--extractor-retries",1)
-                .addOption("-f","bv[height<=2160]+ba/b[height<=2160]/b");
-            info=new JSONObject(YoutubeDL.getInstance().execute(query,processId,null).getOut());
+            if(request.optJSONObject("headers")==null&&!info.optBoolean("_cacheHit"))remember(url,info);
+            info.put("_resolveMs",SystemClock.elapsedRealtime()-start);
         }
         JSONObject headers=request.optJSONObject("headers");
         JSONArray formats=info.optJSONArray("requested_formats");
@@ -76,7 +98,7 @@ final class StreamResolver {
         if(size<0&&host!=null&&host.endsWith(".googlevideo.com"))try{
             for(String pair:URI.create(url).getRawQuery().split("&"))if(pair.startsWith("clen="))size=Long.parseLong(pair.substring(5));
         }catch(Exception ignored){}
-        if(host!=null&&host.endsWith(".googlevideo.com")&&size>0){
+        if(!type.equals("application/dash+xml")&&host!=null&&host.endsWith(".googlevideo.com")&&size>0){
             final long contentSize=size;
             JSONObject options=format.optJSONObject("downloader_options");
             final long chunkSize=Math.max(65536,Math.min(10485760,options==null?1048576:options.optLong("http_chunk_size",1048576)));
@@ -89,7 +111,7 @@ final class StreamResolver {
         String prefix=String.format(Locale.ROOT,"%02x%02x",digest[0]&255,digest[1]&255);
         String categories=URLEncoder.encode("[\"sponsor\",\"selfpromo\",\"interaction\",\"intro\",\"outro\",\"preview\",\"music_offtopic\"]","UTF-8");
         HttpURLConnection connection=(HttpURLConnection)new URL("https://sponsor.ajay.app/api/skipSegments/"+prefix+"?categories="+categories+"&actionTypes=%5B%22skip%22%5D").openConnection();
-        connection.setConnectTimeout(5000);connection.setReadTimeout(5000);
+        connection.setConnectTimeout(1500);connection.setReadTimeout(1500);
         try {
             if(connection.getResponseCode()==404)return Collections.emptyList();
             if(connection.getResponseCode()!=200)throw new IOException();

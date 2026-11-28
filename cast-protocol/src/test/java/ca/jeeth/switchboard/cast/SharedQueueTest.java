@@ -44,7 +44,7 @@ public class SharedQueueTest {
             String base="http://127.0.0.1:"+server.getListeningPort();HttpClient http=HttpClient.newHttpClient();
             java.util.function.BiFunction<String,JSONObject,HttpRequest> post=(token,body)->HttpRequest.newBuilder(URI.create(base+"/v1/queue")).header("Authorization","Bearer "+token).header("Origin",base).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
             List<String> tokens=new ArrayList<>();for(String sender:Arrays.asList("sender-one","sender-two")){
-                HttpRequest req=HttpRequest.newBuilder(URI.create(base+"/v1/pair")).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(new JSONObject().put("pin",server.pin()).put("clientId",sender).toString())).build();
+                HttpRequest req=HttpRequest.newBuilder(URI.create(base+"/v1/pair")).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(new JSONObject().put("name",sender).put("clientId",sender).toString())).build();
                 tokens.add(new JSONObject(http.send(req,HttpResponse.BodyHandlers.ofString()).body()).getString("token"));
             }
             HttpRequest first=post.apply(tokens.get(0),add("a").put("requestId","first"));

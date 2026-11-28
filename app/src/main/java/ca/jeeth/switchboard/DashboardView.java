@@ -19,7 +19,7 @@ final class DashboardView extends FrameLayout {
     private final Map<Integer,Card> cards=new HashMap<>();
     private final Card[] appCards=new Card[16],inputCards=new Card[3],watchCards=new Card[4];
     private final TextView brand,appsHeading,inputHeading,hint,pageLabel,watchHeading,watchPage;
-    private final Card recent,hub,settings,streaming;
+    private final Card recent,hub,settings,streaming,playlists;
     private List<Catalog.Tile> apps=Collections.emptyList();
     private List<WatchEntry> watchEntries=Collections.emptyList();
     private int page,watchStart,watchReturnSlot;
@@ -41,6 +41,7 @@ final class DashboardView extends FrameLayout {
         hub.setOnClickListener(v->{if(overlay)controls.dismissOverlay();else LauncherSettings.allApps(controls);});
         streaming=card(HomeNavigation.STREAMING);streaming.set("","Streaming","Send from a device",null);
         streaming.setOnClickListener(v->{controls.dismissOverlay();controls.startActivity(new android.content.Intent(controls,StreamingActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));});
+        playlists=card(HomeNavigation.PLAYLISTS);playlists.set("","Playlists","",null);playlists.setOnClickListener(v->{controls.dismissOverlay();controls.startActivity(new android.content.Intent(controls,StreamingActivity.class).putExtra("managePlaylists",true).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP));});
         recent=card(HomeNavigation.RECENT);
         settings=card(HomeNavigation.SETTINGS);settings.set("⚙","Settings","",null);settings.setOnClickListener(v->LauncherSettings.show(controls));
         for(int i=0;i<3;i++)inputCards[i]=card(HomeNavigation.INPUT+i);
@@ -157,8 +158,8 @@ final class DashboardView extends FrameLayout {
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         int w=MeasureSpec.getSize(widthSpec),h=MeasureSpec.getSize(heightSpec);setMeasuredDimension(w,h);
         for(int i=0;i<getChildCount();i++){View v=getChildAt(i);boolean watch=Arrays.asList(watchCards).contains(v),input=Arrays.asList(inputCards).contains(v);
-            float cw=v==brand?.75f:v==hint?.92f:v==watchHeading?.72f:v==watchPage?.155f:v==appsHeading?.36f:v==pageLabel?.14f:v==inputHeading?.19f:watch?.2225f:v==hub||v==recent||v==settings?.19f:input||v==streaming?.173f:.123f;
-            float ch=v instanceof Card?(watch?.17f:v==recent?.18f:v==hub?.15f:v==settings?.13f:input||v==streaming?.11f:.12f):v==brand?.045f:v==watchHeading||v==watchPage?.035f:.04f;
+            float cw=v==brand?.75f:v==hint?.92f:v==watchHeading?.72f:v==watchPage?.155f:v==appsHeading?.36f:v==pageLabel?.14f:v==inputHeading?.19f:watch?.2225f:v==hub||v==recent||v==settings||v==playlists?.19f:input||v==streaming?.173f:.123f;
+            float ch=v instanceof Card?(watch?.17f:v==recent?.18f:v==hub?.15f:v==settings?.13f:v==playlists?.065f:input||v==streaming?.11f:.12f):v==brand?.045f:v==watchHeading||v==watchPage?.035f:.04f;
             v.measure(MeasureSpec.makeMeasureSpec(Math.round(w*cw),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(Math.round(h*ch),MeasureSpec.EXACTLY));
         }
     }
@@ -168,6 +169,7 @@ final class DashboardView extends FrameLayout {
         place(inputHeading,.04f,.335f,.19f,.04f,w,h);place(appsHeading,.445f,.335f,.36f,.04f,w,h);place(pageLabel,.817f,.335f,.14f,.04f,w,h);
         place(recent,.235f,.34f,.19f,.18f,w,h);place(hub,.235f,.56f,.19f,.15f,w,h);place(settings,.235f,.79f,.19f,.13f,w,h);
         for(int i=0;i<3;i++)place(inputCards[i],.04f,.405f+i*.133f,.173f,.11f,w,h);
+        place(playlists,.235f,.716f,.19f,.065f,w,h);
         place(streaming,.04f,.804f,.173f,.11f,w,h);
         for(int i=0;i<16;i++)place(appCards[i],.445f+(i%4)*.129f,.385f+(i/4)*.1275f,.123f,.12f,w,h);
         place(hint,.04f,.94f,.92f,.04f,w,h);

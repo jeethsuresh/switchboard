@@ -15,6 +15,7 @@ public class ProtocolTest {
     private final Map<String,String> disk=new HashMap<>();
     private final AtomicInteger accepted=new AtomicInteger();
     private String base;
+    private String pairedToken;
     private final HttpClient client=HttpClient.newHttpClient();
     @Before public void start() throws Exception {
         receiver=new ReceiverServer(0,new ReceiverServer.Storage(){public String get(String k){return disk.getOrDefault(k,"");}public void put(String k,String v){disk.put(k,v);}},new ReceiverServer.Commands(){public void accept(JSONObject r){accepted.incrementAndGet();}public JSONObject status(){return new JSONObject().put("state","waiting");}});
@@ -28,7 +29,7 @@ public class ProtocolTest {
         if(body!=null)r.header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body));
         return client.send(r.build(),HttpResponse.BodyHandlers.ofString());
     }
-    private String pair() throws Exception {HttpResponse<String> r=call("/v1/pair",new JSONObject().put("pin",receiver.pin()).put("clientId","test-client-1234").toString(),null,null);assertEquals(r.body(),200,r.statusCode());return new JSONObject(r.body()).getString("token");}
+    private String pair() throws Exception {HttpResponse<String> r=call("/v1/pair",new JSONObject().put("name","Alice").put("clientId","test-client-1234").toString(),pairedToken,null);assertEquals(r.body(),200,r.statusCode());pairedToken=new JSONObject(r.body()).getString("token");return pairedToken;}
     @Test public void authIdempotencyAndRevocation() throws Exception {
         assertEquals(200,call("/v1/info",null,null,null).statusCode());
         String play=new JSONObject().put("url","https://youtu.be/abcdefghijk").put("requestId","one").toString();
@@ -56,9 +57,11 @@ public class ProtocolTest {
         assertEquals(200,call("/v1/status",null,token,null).statusCode());
         assertEquals(0,accepted.get());
     }
-    @Test public void limitsPinGuessing() throws Exception {
-        for(int i=0;i<5;i++)assertEquals(403,call("/v1/pair","{\"pin\":\"wrong\",\"clientId\":\"test-client\"}",null,null).statusCode());
-        assertEquals(429,call("/v1/pair",new JSONObject().put("pin",receiver.pin()).put("clientId","test-client").toString(),null,null).statusCode());
+    @Test public void noPinJoinCannotStealAnExistingParticipant() throws Exception {
+        String token=pair();String body=new JSONObject().put("clientId","test-client-1234").put("name","Impostor").toString();
+        assertEquals(409,call("/v1/join",body,null,null).statusCode());
+        assertEquals(200,call("/v1/join",body,token,null).statusCode());
+        assertEquals(200,call("/v1/join",new JSONObject().put("clientId","new-browser-1234").put("name","Bob").toString(),null,null).statusCode());
     }
     @Test public void servesBundledSenderWithRestrictiveHeaders() throws Exception {
         HttpResponse<String> page=call("/",null,null,null);
@@ -74,7 +77,7 @@ public class ProtocolTest {
         assertEquals(404,call("/../build.gradle",null,null,null).statusCode());
     }
     @Test public void sameOriginBrowserCanPairPlayAndControl() throws Exception {
-        String payload=new JSONObject().put("pin",receiver.pin()).put("clientId","browser-client-1234").toString();
+        String payload=new JSONObject().put("name","Browser guest").put("clientId","browser-client-1234").toString();
         HttpResponse<String> paired=call("/v1/pair",payload,null,base);assertEquals(200,paired.statusCode());
         String token=new JSONObject(paired.body()).getString("token");
         String play=new JSONObject().put("url","https://youtube.com/watch?v=fixture").put("requestId","browser-play").toString();

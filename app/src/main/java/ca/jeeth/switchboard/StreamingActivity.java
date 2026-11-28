@@ -30,8 +30,11 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     private NsdManager.RegistrationListener registration;
     private ExoPlayer player;
     private PlayerView playerView;
-    private LinearLayout waiting;
-    private TextView address,status,pin;
+    private LinearLayout waiting,mediaActions;
+    private FrameLayout root;
+    private PlaylistPanel playlistPanel;
+    private Button seekBack,seekForward,playlistsButton;
+    private TextView address,status,attendance,nowPlaying;
     private ImageView qr;
     private Button revoke;
     private ConnectivityManager connectivity;
@@ -43,20 +46,29 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     private boolean active;
     private volatile String state="waiting",error="";
     private volatile long position;
-    private volatile String currentTitle="",currentUrl="";
+    private volatile String currentTitle="",currentUrl="",currentSender="",currentSenderId="";
+    private volatile long duration;
+    private volatile boolean seekable,live;
+    private boolean currentSponsors=true;
+    private volatile long firstFrameMs;
+    private long openingStarted;
+    private String prefetched="";
+    private long prefetchedRevision=-1;
     private SponsorSegments segments=new SponsorSegments(Collections.emptyList());
     private boolean skipSponsors=true;
     private final Runnable tick=new Runnable(){public void run(){
         if(!active)return;
-        if(server!=null){String text="TV PIN   "+server.pin();if(!text.contentEquals(pin.getText()))pin.setText(text);}
-        if(player!=null){position=player.getCurrentPosition();if(skipSponsors&&!player.isCurrentMediaItemLive()){
+        if(server!=null){String text=server.participants().optJSONArray("participants").length()+" participants";if(!text.contentEquals(attendance.getText()))attendance.setText(text);}
+        if(player!=null){position=player.getCurrentPosition();duration=player.getDuration();seekable=player.isCurrentMediaItemSeekable();live=player.isCurrentMediaItemLive();seekBack.setEnabled(seekable);seekForward.setEnabled(seekable);if(skipSponsors&&!player.isCurrentMediaItemLive()){
             long next=segments.skipTo(position,player.getDuration());if(next>position)player.seekTo(next);
         }}
+        if(server!=null&&player!=null&&player.isPlaying()&&server.queueRevision()!=prefetchedRevision){prefetchedRevision=server.queueRevision();JSONArray pending=server.queue().optJSONArray("items");if(pending.length()>0){JSONObject next=pending.optJSONObject(0);String url=next.optString("url");if(!url.equals(prefetched)){prefetched=url;StreamResolver.prefetch(getApplicationContext(),next);}}else prefetched="";}
+        if(playlistPanel.getVisibility()==View.VISIBLE)playlistPanel.refresh(false);
         main.postDelayed(this,250);
     }};
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        FrameLayout root=new FrameLayout(this);root.setBackgroundColor(DashboardView.BG);setContentView(root);
+        root=new FrameLayout(this);root.setBackgroundColor(DashboardView.BG);setContentView(root);
         playerView=new PlayerView(this);root.addView(playerView,new FrameLayout.LayoutParams(-1,-1));playerView.setVisibility(View.GONE);
         waiting=new LinearLayout(this);waiting.setOrientation(LinearLayout.VERTICAL);waiting.setGravity(Gravity.CENTER);waiting.setPadding(dp(32),dp(12),dp(32),dp(12));root.addView(waiting,new FrameLayout.LayoutParams(-1,-1));
         label("STREAMING",28);label("Scan to send a video",22);
@@ -64,25 +76,43 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         qr=new ImageView(this);qr.setScaleType(ImageView.ScaleType.FIT_CENTER);qr.setContentDescription("Scan to open the Switchboard sender");connect.addView(qr,new LinearLayout.LayoutParams(dp(200),dp(200)));
         LinearLayout details=new LinearLayout(this);details.setOrientation(LinearLayout.VERTICAL);details.setGravity(Gravity.CENTER_VERTICAL);details.setPadding(dp(28),0,0,0);connect.addView(details,new LinearLayout.LayoutParams(dp(440),-1));
         address=label(details,"Connect the TV to Wi-Fi or Ethernet",19);address.setTextIsSelectable(false);
-        pin=label(details,"",26);status=label(details,"Waiting for a compatible device…",17);
-        label("Open the link on the same network, then enter the TV PIN.\nYouTube · Twitch · web video · no sender app needed",15);
+        attendance=label(details,"",22);status=label(details,"Waiting for a compatible device…",17);
+        label("Open the link on the same network, then choose your name.\nYouTube · Twitch · web video · no sender app needed",15);
+        LinearLayout primary=new LinearLayout(this);primary.setGravity(Gravity.CENTER);waiting.addView(primary);
+        Button manage=new Button(this);manage.setText("Playlists");primary.addView(manage);manage.setOnClickListener(v->openPanel("saved"));
+        Button people=new Button(this);people.setText("Participants");primary.addView(people);people.setOnClickListener(v->openPanel("people"));
         LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER);waiting.addView(actions);
-        revoke=new Button(this);revoke.setText("Forget paired devices");actions.addView(revoke);revoke.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Forget all senders?").setMessage("Saved sender connections will need the TV PIN again.").setNegativeButton("Cancel",null).setPositiveButton("Forget",(d,w)->{server.revoke();pin.setText("TV PIN   "+server.pin());}).show());
+        revoke=new Button(this);revoke.setText("Clear participants");actions.addView(revoke);revoke.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Remove all participants?").setMessage("Participants can join again with their names.").setNegativeButton("Cancel",null).setPositiveButton("Forget",(d,w)->{server.revoke();}).show());
         Button sponsors=new Button(this);sponsors.setText("SponsorBlock: on");actions.addView(sponsors);sponsors.setOnClickListener(v->{skipSponsors=!skipSponsors;sponsors.setText("SponsorBlock: "+(skipSponsors?"on":"off"));});
         Button update=new Button(this);update.setText("Update video extractor");actions.addView(update);update.setOnClickListener(v->{update.setEnabled(false);status.setText("Updating video extractor…");resolver.execute(()->{String result;try{YoutubeDL.getInstance().init(this);YoutubeDL.getInstance().updateYoutubeDL(this,YoutubeDL.UpdateChannel._STABLE);result="Video extractor is up to date";}catch(Exception e){result="Update failed. Check the TV’s internet connection.";}String text=result;main.post(()->{status.setText(text);update.setEnabled(true);});});});
-        Button next=new Button(this);next.setText("Next video");actions.addView(next);next.setOnClickListener(v->nextVideo(true));
-        revoke.requestFocus();
+        Button next=new Button(this);next.setText("Next video");primary.addView(next);next.setOnClickListener(v->nextVideo(true));
+        mediaActions=new LinearLayout(this);mediaActions.setGravity(Gravity.CENTER);mediaActions.setPadding(dp(8),dp(6),dp(8),dp(6));mediaActions.setBackgroundColor(0xdd0c1215);
+        FrameLayout.LayoutParams bar=new FrameLayout.LayoutParams(-2,dp(60),Gravity.TOP|Gravity.CENTER_HORIZONTAL);bar.topMargin=dp(12);root.addView(mediaActions,bar);mediaActions.setVisibility(View.GONE);
+        nowPlaying=new TextView(this);nowPlaying.setTextColor(DashboardView.WHITE);nowPlaying.setTextSize(15);nowPlaying.setGravity(Gravity.CENTER);nowPlaying.setMaxLines(1);nowPlaying.setEllipsize(android.text.TextUtils.TruncateAt.END);nowPlaying.setPadding(dp(12),dp(4),dp(12),dp(4));nowPlaying.setBackgroundColor(0xdd0c1215);FrameLayout.LayoutParams caption=new FrameLayout.LayoutParams(-1,dp(32),Gravity.TOP);caption.topMargin=dp(76);root.addView(nowPlaying,caption);nowPlaying.setVisibility(View.GONE);
+        seekBack=mediaButton("−10 s",()->seekRelative(-10));seekForward=mediaButton("+10 s",()->seekRelative(10));playlistsButton=mediaButton("Playlists",()->openPanel("queue"));mediaButton("Next",()->nextVideo(true));
+        playlistPanel=new PlaylistPanel(this,new PlaylistPanel.Host(){public ReceiverServer receiver(){return server;}public JSONObject current(){return currentVideo();}public void closePanel(){StreamingActivity.this.closePanel();}});
+        root.addView(playlistPanel,new FrameLayout.LayoutParams(-1,-1,Gravity.RIGHT));playlistPanel.setVisibility(View.GONE);
+        playerView.setControllerVisibilityListener((PlayerView.ControllerVisibilityListener)visibility->{int shown=player!=null&&visibility==View.VISIBLE&&playlistPanel.getVisibility()!=View.VISIBLE?View.VISIBLE:View.GONE;mediaActions.setVisibility(shown);nowPlaying.setVisibility(shown);});
+        View nativePlay=playerView.findViewById(androidx.media3.ui.R.id.exo_play_pause);if(nativePlay!=null){nativePlay.setNextFocusUpId(seekBack.getId());for(int i=0;i<mediaActions.getChildCount();i++)mediaActions.getChildAt(i).setNextFocusDownId(nativePlay.getId());}
+        manage.requestFocus();
     }
+    private Button mediaButton(String title,Runnable action){Button button=PlaylistPanel.styledButton(this,title);button.setId(View.generateViewId());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-1);p.setMargins(dp(4),0,dp(4),0);mediaActions.addView(button,p);button.setOnClickListener(v->{action.run();playerView.showController();});button.setOnFocusChangeListener((v,focused)->{if(focused)playerView.setControllerShowTimeoutMs(0);else main.post(()->{if(!mediaActions.hasFocus())playerView.setControllerShowTimeoutMs(5000);});});return button;}
+    private void seekRelative(double seconds){if(player!=null&&player.isCurrentMediaItemSeekable()){long end=player.getDuration();long target=Math.max(0,player.getCurrentPosition()+(long)(seconds*1000));if(end>=0)target=Math.min(end,target);player.seekTo(target);}}
+    private JSONObject currentVideo(){return new JsonBody().put("url",currentUrl).put("title",currentTitle).put("senderId",currentSenderId).put("senderName",currentSender).put("sponsorBlock",currentSponsors).put("state",state);}
+    private void panelSize(){if(playlistPanel==null)return;FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)playlistPanel.getLayoutParams();p.width=player==null?-1:Math.min(dp(480),getResources().getDisplayMetrics().widthPixels*3/5);playlistPanel.setLayoutParams(p);}
+    private void openPanel(String section){panelSize();playlistPanel.setVisibility(View.VISIBLE);mediaActions.setVisibility(View.GONE);nowPlaying.setVisibility(View.GONE);playlistPanel.open(section);}
+    private void closePanel(){playlistPanel.setVisibility(View.GONE);if(player!=null){playerView.showController();mediaActions.setVisibility(View.VISIBLE);nowPlaying.setVisibility(View.VISIBLE);playlistsButton.requestFocus();}else revoke.requestFocus();}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("managePlaylists",false))openPanel("saved");}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private TextView label(String text,int size){return label(waiting,text,size);}
     private TextView label(LinearLayout parent,String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextColor(DashboardView.WHITE);v.setTextSize(size);v.setGravity(parent==waiting?Gravity.CENTER:Gravity.START);v.setPadding(0,dp(5),0,dp(5));parent.addView(v);return v;}
-    @Override protected void onStart(){super.onStart();active=true;state="waiting";error="";waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);
+    @Override protected void onStart(){super.onStart();active=true;state="waiting";error="";currentUrl="";currentTitle="";currentSender="";currentSenderId="";waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);
         SharedPreferences prefs=getSharedPreferences("streaming",MODE_PRIVATE);
         server=new ReceiverServer(new ReceiverServer.Storage(){public String get(String k){return prefs.getString(k,"");}public void put(String k,String v){prefs.edit().putString(k,v).commit();}},this);
         try{server.start(5000,false);try{register();}catch(RuntimeException ignored){}status.setText("Waiting for a compatible device…");}catch(Exception e){status.setText("Could not start receiver. Close Streaming and try again.");}
-        refreshAddress();pin.setText("TV PIN   "+server.pin());main.post(tick);
+        StreamResolver.warm(getApplicationContext());refreshAddress();main.post(tick);if(getIntent().getBooleanExtra("managePlaylists",false))openPanel("saved");
         connectivity=(ConnectivityManager)getSystemService(CONNECTIVITY_SERVICE);
-        networkChanges=new ConnectivityManager.NetworkCallback(){@Override public void onLinkPropertiesChanged(Network network,LinkProperties properties){main.post(()->{if(active)refreshAddress();});}@Override public void onLost(Network network){main.post(()->{if(active)refreshAddress();});}};
+        networkChanges=new ConnectivityManager.NetworkCallback(){@Override public void onLinkPropertiesChanged(Network network,LinkProperties properties){main.post(()->{if(active)refreshAddress();});}@Override public void onLost(Network network){StreamResolver.clearCache();main.post(()->{if(active)refreshAddress();});}};
         try{connectivity.registerDefaultNetworkCallback(networkChanges);}catch(RuntimeException ignored){}
     }
     private void refreshAddress(){
@@ -110,35 +140,38 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     @Override public void accept(JSONObject request){main.post(()->{if(!active)return;try{switch(request.getString("command")){
         case "play":play(request);break;
         case "pause":if(player!=null)player.pause();break;
-        case "resume":if(player!=null)player.play();break;
+        case "resume":if(player!=null){if(player.getPlaybackState()==Player.STATE_ENDED){if(server.queue().optJSONArray("items").length()>0)nextVideo(false);else{player.seekTo(0);player.play();}}else player.play();}break;
         case "seek":if(player!=null&&player.isCurrentMediaItemSeekable())player.seekTo((long)Math.min(request.getDouble("seconds")*1000,Math.max(0,player.getDuration())));break;
+        case "seek-relative":seekRelative(request.optDouble("seconds"));break;
         case "stop":stopVideo();break;
         case "next":nextVideo(true);break;
         case "queue-added":if(state.equals("waiting")||state.equals("ended"))nextVideo(false);break;
     }}catch(Exception e){failed("Could not play that source. Try another video URL.");}});}
-    @Override public JSONObject status(){try{return new JSONObject().put("state",state).put("error",error).put("positionSeconds",position/1000.0).put("title",currentTitle).put("url",currentUrl);}catch(JSONException e){throw new IllegalStateException(e);}}
+    @Override public JSONObject status(){try{return new JSONObject().put("state",state).put("error",error).put("positionSeconds",position/1000.0).put("title",currentTitle).put("url",currentUrl).put("senderName",currentSender).put("senderId",currentSenderId).put("durationSeconds",Math.max(0,duration)/1000.0).put("seekable",seekable).put("live",live).put("startupMs",firstFrameMs);}catch(JSONException e){throw new IllegalStateException(e);}}
     private void nextVideo(boolean stopIfEmpty){JSONObject next=server.takeNext();if(next!=null)play(next);else if(stopIfEmpty)stopVideo();}
     private void cancelResolve(){generation++;if(resolving!=null)resolving.cancel(true);if(!processId.isEmpty())YoutubeDL.getInstance().destroyProcessById(processId);processId="";}
     private void play(JSONObject request){
-        cancelResolve();releasePlayer();currentUrl=request.optString("url");currentTitle=request.optString("title","");waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
+        cancelResolve();releasePlayer();currentUrl=request.optString("url");currentTitle=request.optString("title","");currentSender=request.optString("senderName","TV");currentSenderId=request.optString("senderId","tv");currentSponsors=request.optBoolean("sponsorBlock",true);if(!request.optBoolean("_fullExtractor"))openingStarted=SystemClock.elapsedRealtime();firstFrameMs=0;waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
         resolving=resolver.submit(()->{try{StreamResolver.Result result=StreamResolver.resolve(getApplicationContext(),request,job);main.post(()->{if(!active||generation!=version)return;
-            currentTitle=result.info.optString("title",currentTitle);segments=result.segments;player=new ExoPlayer.Builder(this).build();final ExoPlayer current=player;playerView.setPlayer(player);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);playerView.requestFocus();
+            currentTitle=result.info.optString("title",currentTitle);nowPlaying.setText("From "+currentSender+" · "+currentTitle);segments=result.segments;player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();final ExoPlayer current=player;playerView.setPlayer(player);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);playerView.requestFocus();
+            panelSize();playerView.showController();
             player.addListener(new Player.Listener(){
                 private boolean ended;
-                public void onPlayerError(PlaybackException e){if(player==current)failed("Playback failed. This stream may have expired or use an unsupported codec. Send its original page URL again.");}
+                public void onRenderedFirstFrame(){if(player==current&&firstFrameMs==0)firstFrameMs=SystemClock.elapsedRealtime()-openingStarted;}
+                public void onPlayerError(PlaybackException e){if(player==current){StreamResolver.invalidate(currentUrl);if(result.info.optString("_resolver").startsWith("native")&&!request.optBoolean("_fullExtractor")){play(new JsonBody(request).put("_fullExtractor",true));return;}failed("Playback failed. This stream may have expired or use an unsupported codec. Send its original page URL again.");}}
                 private void refresh(){if(player!=current)return;int s=current.getPlaybackState();state=s==Player.STATE_BUFFERING?"buffering":s==Player.STATE_ENDED?"ended":current.isPlaying()?"playing":"paused";}
-                public void onPlaybackStateChanged(int s){refresh();if(player==current&&s==Player.STATE_ENDED&&!ended){ended=true;main.post(()->{if(active&&player==current)nextVideo(false);});}}
+                public void onPlaybackStateChanged(int s){if(s==Player.STATE_READY)ended=false;refresh();if(player==current&&s==Player.STATE_ENDED&&current.getPlayWhenReady()&&!ended){ended=true;main.post(()->{if(active&&player==current)nextVideo(false);});}}
                 public void onIsPlayingChanged(boolean playing){refresh();}});
             player.setMediaSource(result.source);player.prepare();player.play();
             if(!result.sponsorAvailable)Toast.makeText(this,"SponsorBlock unavailable for this video",Toast.LENGTH_LONG).show();
         });}catch(Exception e){main.post(()->{if(active&&generation==version)failed("Could not open this video. Check the URL, livestream availability, and internet connection. Try Update video extractor if YouTube changed.");});}});
         main.postDelayed(()->{if(active&&generation==version&&state.equals("resolving")){cancelResolve();failed("Video lookup timed out. Try again or update the extractor.");}},60000);
     }
-    private void failed(String message){releasePlayer();error=message;state="error";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText(message);revoke.requestFocus();}
-    private void releasePlayer(){if(player!=null){ExoPlayer old=player;player=null;playerView.setPlayer(null);old.release();}position=0;}
-    private void stopVideo(){cancelResolve();releasePlayer();state="waiting";error="";currentTitle="";currentUrl="";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText("Waiting for the next video…");}
-    @Override public boolean dispatchKeyEvent(KeyEvent event){if(event.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT){if(event.getAction()==KeyEvent.ACTION_UP)nextVideo(true);return true;}if(player!=null&&playerView.dispatchKeyEvent(event))return true;return super.dispatchKeyEvent(event);}
-    @Override public void onBackPressed(){if(player!=null||state.equals("resolving"))stopVideo();else super.onBackPressed();}
-    @Override protected void onStop(){active=false;main.removeCallbacksAndMessages(null);cancelResolve();releasePlayer();if(server!=null)server.stop();if(connectivity!=null&&networkChanges!=null)try{connectivity.unregisterNetworkCallback(networkChanges);}catch(RuntimeException ignored){}if(nsd!=null&&registration!=null)try{nsd.unregisterService(registration);}catch(Exception ignored){}super.onStop();}
+    private void failed(String message){releasePlayer();panelSize();error=message;state="error";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText(message);revoke.requestFocus();}
+    private void releasePlayer(){if(player!=null){ExoPlayer old=player;player=null;playerView.setPlayer(null);old.release();}position=0;duration=0;seekable=false;live=false;if(mediaActions!=null)mediaActions.setVisibility(View.GONE);if(nowPlaying!=null)nowPlaying.setVisibility(View.GONE);}
+    private void stopVideo(){cancelResolve();releasePlayer();state="waiting";error="";currentTitle="";currentUrl="";currentSender="";currentSenderId="";panelSize();playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText("Waiting for the next video…");}
+    @Override public boolean dispatchKeyEvent(KeyEvent event){if(event.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT){if(event.getAction()==KeyEvent.ACTION_UP)nextVideo(true);return true;}if(playlistPanel.getVisibility()==View.VISIBLE)return super.dispatchKeyEvent(event);if(player!=null&&!mediaActions.hasFocus()&&playerView.dispatchKeyEvent(event))return true;return super.dispatchKeyEvent(event);}
+    @Override public void onBackPressed(){if(playlistPanel.getVisibility()==View.VISIBLE){if(!playlistPanel.back())closePanel();return;}if(player!=null||state.equals("resolving"))stopVideo();else super.onBackPressed();}
+    @Override protected void onStop(){active=false;if(playlistPanel!=null)playlistPanel.dismissDialogs();main.removeCallbacksAndMessages(null);cancelResolve();releasePlayer();if(server!=null)server.stop();if(connectivity!=null&&networkChanges!=null)try{connectivity.unregisterNetworkCallback(networkChanges);}catch(RuntimeException ignored){}if(nsd!=null&&registration!=null)try{nsd.unregisterService(registration);}catch(Exception ignored){}super.onStop();}
     @Override protected void onDestroy(){resolver.shutdownNow();super.onDestroy();}
 }

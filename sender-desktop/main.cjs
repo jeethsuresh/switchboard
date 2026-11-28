@@ -21,7 +21,7 @@ function save() {
   if (stored.token && safeStorage.isEncryptionAvailable()) { stored.encryptedToken = safeStorage.encryptString(stored.token).toString('base64'); delete stored.token; }
   fs.mkdirSync(path.dirname(configPath()), {recursive:true}); fs.writeFileSync(configPath(), JSON.stringify(stored), {mode:0o600});
 }
-function requirePair() { if (!config.target || !config.token) throw Error('Pair with your TV first.'); }
+function requirePair() { if (!config.target || !config.token) throw Error('Join the TV with your name first.'); }
 function notifyMedia(url, mime = '') {
   if (media.size >= 32 || media.has(url)) return;
   media.set(url, {url, mime}); window.webContents.send('media-found', {url, mime});
@@ -54,7 +54,7 @@ app.whenReady().then(() => {
   ipcMain.handle('switchboard', async (event, action, value) => {
     if (event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw Error('Untrusted sender.');
     switch (action) {
-      case 'config': return {target:config.target || '',source:config.source || '',paired:!!config.token};
+      case 'config': return {target:config.target || '',source:config.source || '',paired:!!config.token,name:config.name||''};
       case 'discover': {
         if (discovery) discovery.stop(); bonjour ||= new Bonjour();
         discovery = bonjour.find({type:'switchboard'}, service => {
@@ -68,8 +68,10 @@ app.whenReady().then(() => {
       }
       case 'pair': {
         const target = receiverUrl(value.target);
-        const response = await request(target, '/v1/pair', {pin:String(value.pin),clientId:config.clientId});
-        config.target=target;config.token=response.token;config.tvId=response.id;save();return true;
+        let response;
+        try { response=await request(target,'/v1/join',{name:String(value.name).trim(),clientId:config.clientId},target===config.target?config.token:''); }
+        catch(error) { if(error.status!==409)throw error;config.clientId=randomUUID();response=await request(target,'/v1/join',{name:String(value.name).trim(),clientId:config.clientId}); }
+        config.name=response.name;config.target=target;config.token=response.token;config.tvId=response.id;save();return true;
       }
       case 'forget': config={clientId:config.clientId};save();return true;
       case 'send': {
