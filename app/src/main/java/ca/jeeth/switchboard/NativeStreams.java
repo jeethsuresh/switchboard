@@ -23,7 +23,7 @@ final class NativeStreams {
         HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();c.setConnectTimeout(4000);c.setReadTimeout(5000);c.setRequestMethod(method);
         for(Map.Entry<String,String> header:headers.entrySet())c.setRequestProperty(header.getKey(),header.getValue());
         if(body!=null){c.setRequestProperty("Content-Type","application/json");byte[] bytes=body.toString().getBytes("UTF-8");c.setFixedLengthStreamingMode(bytes.length);c.setDoOutput(true);try(OutputStream out=c.getOutputStream()){out.write(bytes);}}
-        try{if(c.getResponseCode()/100!=2)throw new IOException("Player response unavailable");ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try{if(c.getResponseCode()/100!=2)throw new IOException("Player HTTP "+c.getResponseCode());ByteArrayOutputStream bytes=new ByteArrayOutputStream();
             try(InputStream in=c.getInputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(bytes.size()+n>2097152){if(partial)break;throw new IOException("Player response too large");}bytes.write(buffer,0,n);}}
             Reply reply=new Reply();reply.body=bytes.toString("UTF-8");reply.headers=c.getHeaderFields();reply.location=c.getURL().toString();return reply;
         }finally{c.disconnect();}
@@ -54,7 +54,7 @@ final class NativeStreams {
         JSONObject client=new JSONObject().put("clientName","VISIONOS").put("clientVersion","1.02").put("deviceMake","Apple").put("deviceModel","RealityDevice17,1").put("osName","visionOS").put("osVersion","26.5.23O471").put("userAgent",YT_UA).put("hl","en").put("visitorData",visitor);
         JSONObject body=new JSONObject().put("context",new JSONObject().put("client",client)).put("videoId",id).put("contentCheckOk",true).put("racyCheckOk",true).put("playbackContext",new JSONObject().put("contentPlaybackContext",new JSONObject().put("html5Preference","HTML5_PREF_WANTS")));
         JSONObject response=new JSONObject(request("https://www.youtube.com/youtubei/v1/player?prettyPrint=false","POST",body,headers,false).body);
-        if(!response.getJSONObject("playabilityStatus").optString("status").equals("OK"))throw new IOException("Player requires the full extractor");
+        if(!response.getJSONObject("playabilityStatus").optString("status").equals("OK"))throw new IOException("YouTube playability "+response.getJSONObject("playabilityStatus").optString("status"));
         JSONObject details=response.getJSONObject("videoDetails"),data=response.getJSONObject("streamingData");JSONObject micro=response.optJSONObject("microformat");JSONObject broadcast=micro==null?null:micro.optJSONObject("playerMicroformatRenderer");broadcast=broadcast==null?null:broadcast.optJSONObject("liveBroadcastDetails");
         boolean live=details.optBoolean("isLive")||(broadcast!=null&&broadcast.optBoolean("isLiveNow"));
         JSONObject info=new JSONObject().put("id",id).put("title",details.optString("title","YouTube")).put("duration",details.optDouble("lengthSeconds",0)).put("is_live",live).put("extractor_key","Youtube").put("_resolver","native-youtube");

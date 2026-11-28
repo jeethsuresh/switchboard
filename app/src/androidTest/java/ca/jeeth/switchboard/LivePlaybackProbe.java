@@ -15,7 +15,6 @@ import java.lang.reflect.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 import fi.iki.elonen.NanoHTTPD;
-import com.yausername.youtubedl_android.*;
 
 /** Explicit opt-in external-service probe. Never runs in fixture CI or changes TV system settings. */
 @androidx.annotation.OptIn(markerClass=androidx.media3.common.util.UnstableApi.class)
@@ -56,22 +55,11 @@ public final class LivePlaybackProbe extends Instrumentation {
         check("true".equals(args.getString("allowExternal")),"Explicit allowExternal=true required");
         if("range".equals(args.getString("mode"))){RangeDataSourceCheck.run();result.putString("range","Finite HTTP ranges, continuous bytes, seek, EOF and cancellation passed");finish(Activity.RESULT_OK,result);return;}
         String url=MediaUrl.require(args.getString("url","http://127.0.0.1/"));
-        if("benchmark-native".equals(args.getString("mode"))){
-            long before=SystemClock.elapsedRealtime();String ua="Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
-            JSONObject client=new JSONObject().put("clientName","VISIONOS").put("clientVersion","1.02").put("deviceMake","Apple").put("deviceModel","RealityDevice17,1").put("osName","visionOS").put("osVersion","26.5.23O471").put("userAgent",ua).put("hl","en").put("gl","CA");
-            JSONObject body=new JSONObject().put("context",new JSONObject().put("client",client)).put("videoId","094y1Z2wpJg").put("contentCheckOk",true).put("racyCheckOk",true).put("playbackContext",new JSONObject().put("contentPlaybackContext",new JSONObject().put("html5Preference","HTML5_PREF_WANTS")));
-            HttpURLConnection c=(HttpURLConnection)new URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection();c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setRequestMethod("POST");c.setRequestProperty("Content-Type","application/json");c.setRequestProperty("User-Agent",ua);c.setRequestProperty("X-Youtube-Client-Name","101");c.setRequestProperty("X-Youtube-Client-Version","1.02");c.setDoOutput(true);byte[] payload=body.toString().getBytes("UTF-8");c.setFixedLengthStreamingMode(payload.length);
-            try{try(OutputStream out=c.getOutputStream()){out.write(payload);}ByteArrayOutputStream bytes=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1){if(bytes.size()+n>2097152)throw new IOException("Response too large");bytes.write(buffer,0,n);}}
-                JSONObject info=new JSONObject(bytes.toString("UTF-8"));JSONObject stream=info.optJSONObject("streamingData");result.putString("native",new JSONObject().put("elapsedMs",SystemClock.elapsedRealtime()-before).put("playability",info.optJSONObject("playabilityStatus")).put("formatCount",stream==null?0:stream.optJSONArray("adaptiveFormats").length()).toString());
-            }finally{c.disconnect();}finish(Activity.RESULT_OK,result);return;
-        }
-        if("benchmark".equals(args.getString("mode"))){
-            long before=SystemClock.elapsedRealtime();YoutubeDL.getInstance().init(getTargetContext());long initialized=SystemClock.elapsedRealtime();
-            YoutubeDLRequest query=new YoutubeDLRequest(url);query.addOption("--dump-single-json").addOption("--skip-download").addOption("--no-playlist").addOption("--socket-timeout",10).addOption("--retries",0).addOption("--extractor-retries",0).addOption("-f","bv[height<=2160]+ba/b[height<=2160]/b");
-            if(args.containsKey("client"))query.addOption("--extractor-args","youtube:player_client="+args.getString("client"));
-            JSONObject info=new JSONObject(YoutubeDL.getInstance().execute(query,"startup-benchmark",null).getOut());
-            JSONObject timing=new JSONObject().put("initMs",initialized-before).put("extractMs",SystemClock.elapsedRealtime()-initialized).put("height",info.optInt("height")).put("live",info.optBoolean("is_live")).put("protocol",info.optString("protocol"));
-            result.putString("benchmark",timing.toString());finish(Activity.RESULT_OK,result);return;
+        if("native-metadata".equals(args.getString("mode"))){
+            long before=SystemClock.elapsedRealtime();JSONObject info=NativeStreams.resolve(getTargetContext(),url),summary=new JSONObject().put("elapsedMs",SystemClock.elapsedRealtime()-before);
+            for(String key:new String[]{"id","is_live","height","protocol","_resolver"})if(info.has(key))summary.put(key,info.get(key));
+            JSONArray raw=info.optJSONArray("requested_formats"),formats=new JSONArray();if(raw!=null)for(int i=0;i<raw.length();i++){JSONObject f=raw.getJSONObject(i);formats.put(new JSONObject().put("id",f.opt("format_id")).put("filesize",f.opt("filesize")));}summary.put("formats",formats);
+            result.putString("nativeMetadata",summary.toString());finish(Activity.RESULT_OK,result);return;
         }
         if("resolve".equals(args.getString("mode"))){
             StreamResolver.Result resolved=StreamResolver.resolve(getTargetContext(),new JSONObject().put("url",url),"live-probe-resolve");

@@ -71,6 +71,7 @@ final class TvInterfaceCheck {
             Activity opened=monitor.waitForActivityWithTimeout(10000);probe.removeMonitor(monitor);check(opened instanceof StreamingActivity,"Home Playlists did not open its manager");activity=(StreamingActivity)opened;probe.waitForIdleSync();
             main(()->{activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);return null;});check(main(()->panel().getVisibility()==View.VISIBLE&&panel().section().equals("saved")),"Home must open saved playlists directly");
             click("playlist:"+playlistId);click("detail:rename");editDialog(name+" renamed",true);check(receiver().playlist(playlistId).getString("name").equals(name+" renamed"),"Home manager rename failed");
+            click("video:"+second+":play");waitReady();check(main(()->panel().isShown()&&panel().hasFocus()&&player().isPlaying()),"Starting a saved video must preserve drawer focus");
             capture("saved-playlists.png");click("detail:delete");main(()->{((AlertDialog)field(panel(),"editor")).getButton(AlertDialog.BUTTON_NEGATIVE).performClick();return null;});check(receiver().playlist(playlistId).getJSONArray("items").length()==2,"Cancelled delete must preserve videos");
             click("detail:delete");main(()->{((AlertDialog)field(panel(),"editor")).getButton(AlertDialog.BUTTON_POSITIVE).performClick();return null;});playlistId="";
             return activity;

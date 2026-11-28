@@ -43,5 +43,5 @@ public final class StreamingProbe extends Instrumentation {
         check(destroyed.get(),"Streaming Activity did not finish");
         try{new Socket("127.0.0.1",8787).close();throw new AssertionError("Receiver still listening after exit");}catch(ConnectException expected){}
         result.putString("streaming","Native MP4, authenticated controls, queue order/completion/Next/stop, TV seek buttons, playlist drawer/Home dialogs, and listener shutdown passed");finish(Activity.RESULT_OK,result);
-    }catch(Throwable e){result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null){Activity a=activity;runOnMainSync(a::finish);}}},"stream-probe").start();}
+    }catch(Throwable e){try{android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();if(shot!=null)try(OutputStream out=new FileOutputStream(new File(getTargetContext().getFilesDir(),"failure.png"))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);shot.recycle();}}catch(Exception ignored){}result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null){Activity a=activity;runOnMainSync(a::finish);}}},"stream-probe").start();}
 }

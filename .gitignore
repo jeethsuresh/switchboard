@@ -15,3 +15,5 @@ bridge-key
 
 node_modules/
 sender-desktop/dist/
+
+device-results/
