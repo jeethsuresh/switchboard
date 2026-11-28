@@ -29,6 +29,16 @@ public final class SenderProbe extends Instrumentation {
     }
     private void inject(long down,long time,int action,float x,float y){MotionEvent e=MotionEvent.obtain(down,time,action,x,y,0);e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);getUiAutomation().injectInputEvent(e,true);e.recycle();}
     private boolean ime() {AtomicReference<Boolean> v=new AtomicReference<>(false);runOnMainSync(()->{WindowInsets in=activity.getWindow().getDecorView().getRootWindowInsets();v.set(in!=null&&in.isVisible(WindowInsets.Type.ime()));});return v.get();}
+    private void openKeyboard()throws Exception{
+        // Focus and the IME input connection settle asynchronously after restoring Home.
+        // Wait for that real state instead of assuming a fixed emulator delay is enough.
+        long deadline=SystemClock.uptimeMillis()+8000;
+        while(!ime()&&SystemClock.uptimeMillis()<deadline){
+            runOnMainSync(()->{try{EditText input=(EditText)field("url");input.requestFocus();input.requestRectangleOnScreen(new android.graphics.Rect(0,0,input.getWidth(),input.getHeight()),true);if(input.hasWindowFocus())((InputMethodManager)activity.getSystemService(Activity.INPUT_METHOD_SERVICE)).showSoftInput(input,InputMethodManager.SHOW_IMPLICIT);}catch(Exception e){throw new RuntimeException(e);}});
+            Thread.sleep(200);
+        }
+        check(ime(),"Keyboard fixture did not open");
+    }
     @Override public void onStart(){new Thread(()->{Bundle result=new Bundle();NanoHTTPD fixture=null;try{
         check(Build.VERSION.SDK_INT>=34,"API 34+ required");
         getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_0);
@@ -42,7 +52,7 @@ public final class SenderProbe extends Instrumentation {
         gesture(false,false);check(route().equals(base+"/a"),"Left edge must go Back; actual="+route()+", ime="+ime()+", bounds="+activity.getWindowManager().getCurrentWindowMetrics().getBounds());gesture(true,false);check(route().equals(base+"/b"),"Right edge must go Forward");
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);Thread.sleep(700);check(route().equals(base+"/a"),"Hardware Back must go Back");open(base+"/c");gesture(true,false);check(route().equals(base+"/c"),"New branch must clear Forward");gesture(false,false);check(route().equals(base+"/a"),"Back through branch");gesture(true,true);check(route().equals(base+"/a"),"Cancelled gesture must change nothing");
         AtomicReference<AlertDialog> dialog=new AtomicReference<>();runOnMainSync(()->dialog.set(new AlertDialog.Builder(activity).setMessage("Modal fixture").setPositiveButton("OK",null).show()));gesture(true,false);check(route().equals(base+"/a"),"Modal must block Forward");runOnMainSync(()->{if(dialog.get().isShowing())dialog.get().dismiss();});
-        gesture(false,false);check(route().equals("home"),"Nested Back must return home");runOnMainSync(()->{try{EditText url=(EditText)field("url");url.requestFocus();((InputMethodManager)activity.getSystemService(Activity.INPUT_METHOD_SERVICE)).showSoftInput(url,InputMethodManager.SHOW_IMPLICIT);}catch(Exception e){throw new RuntimeException(e);}});Thread.sleep(800);check(ime(),"Keyboard fixture did not open");gesture(true,false);check(route().equals("home"),"Keyboard dismissal must precede Forward");long keyboardDeadline=SystemClock.uptimeMillis()+4000;while(ime()&&SystemClock.uptimeMillis()<keyboardDeadline)Thread.sleep(100);check(!ime(),"Keyboard was not dismissed");gesture(true,false);check(route().equals(base+"/a"),"Forward after IME dismissal must restore page");
+        gesture(false,false);check(route().equals("home"),"Nested Back must return home");openKeyboard();gesture(true,false);check(route().equals("home"),"Keyboard dismissal must precede Forward");long keyboardDeadline=SystemClock.uptimeMillis()+4000;while(ime()&&SystemClock.uptimeMillis()<keyboardDeadline)Thread.sleep(100);check(!ime(),"Keyboard was not dismissed");gesture(true,false);check(route().equals(base+"/a"),"Forward after IME dismissal must restore page");
         runOnMainSync(()->{try{((DestinationHistory)field("history")).clear("home");}catch(Exception e){throw new RuntimeException(e);}});gesture(true,false);check(route().equals("home"),"Clearing TV history must isolate Forward");
         result.putString("navigation","Real left/right gestures, hardware Back, branch, cancellation, modal, IME, and history isolation passed");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null)runOnMainSync(activity::finish);}},"sender-probe").start();}
