@@ -5,6 +5,8 @@ import static org.junit.Assert.*;
 import org.json.*;
 import java.net.*;
 import java.net.http.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -53,6 +55,49 @@ public class ProtocolTest {
     @Test public void limitsPinGuessing() throws Exception {
         for(int i=0;i<5;i++)assertEquals(403,call("/v1/pair","{\"pin\":\"wrong\",\"clientId\":\"test-client\"}",null,null).statusCode());
         assertEquals(429,call("/v1/pair",new JSONObject().put("pin",receiver.pin()).put("clientId","test-client").toString(),null,null).statusCode());
+    }
+    @Test public void servesBundledSenderWithRestrictiveHeaders() throws Exception {
+        HttpResponse<String> page=call("/",null,null,null);
+        assertEquals(200,page.statusCode());assertTrue(page.body().contains("id=\"pair-form\""));
+        assertEquals("no-store",page.headers().firstValue("cache-control").get());
+        assertTrue(page.headers().firstValue("content-security-policy").get().contains("frame-ancestors 'none'"));
+        assertEquals("DENY",page.headers().firstValue("x-frame-options").get());
+        assertFalse(page.headers().firstValue("access-control-allow-origin").isPresent());
+        HttpResponse<String> head=client.send(HttpRequest.newBuilder(URI.create(base+"/")).method("HEAD",HttpRequest.BodyPublishers.noBody()).build(),HttpResponse.BodyHandlers.ofString());
+        assertEquals(200,head.statusCode());assertTrue(head.body().isEmpty());
+        assertTrue(call("/sender.js",null,null,null).body().contains("crypto.getRandomValues"));
+        assertEquals(200,call("/sender.css",null,null,null).statusCode());
+        assertEquals(404,call("/../build.gradle",null,null,null).statusCode());
+    }
+    @Test public void sameOriginBrowserCanPairPlayAndControl() throws Exception {
+        String payload=new JSONObject().put("pin",receiver.pin()).put("clientId","browser-client-1234").toString();
+        HttpResponse<String> paired=call("/v1/pair",payload,null,base);assertEquals(200,paired.statusCode());
+        String token=new JSONObject(paired.body()).getString("token");
+        String play=new JSONObject().put("url","https://youtube.com/watch?v=fixture").put("requestId","browser-play").toString();
+        assertEquals(202,call("/v1/play",play,token,base).statusCode());
+        assertEquals(202,call("/v1/control","{\"command\":\"pause\",\"requestId\":\"browser-pause\"}",token,base).statusCode());
+        assertEquals(200,call("/v1/status",null,token,base).statusCode());
+        for(String origin:Arrays.asList("null","https://evil.example",base+"/path",base+".evil.example","https://127.0.0.1:"+receiver.getListeningPort()))
+            assertEquals(origin,403,call("/v1/play",play,token,origin).statusCode());
+        assertEquals(2,accepted.get());
+    }
+    private int rawRequest(String host,String origin,String fetchSite,String path) throws Exception {
+        try(Socket socket=new Socket("127.0.0.1",receiver.getListeningPort())) {
+            socket.setSoTimeout(3000);
+            String request="GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\nConnection: close\r\n"
+                +(origin==null?"":"Origin: "+origin+"\r\n")+(fetchSite==null?"":"Sec-Fetch-Site: "+fetchSite+"\r\n")+"\r\n";
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            String status=new BufferedReader(new InputStreamReader(socket.getInputStream(),StandardCharsets.US_ASCII)).readLine();
+            return Integer.parseInt(status.split(" ")[1]);
+        }
+    }
+    @Test public void blocksDnsRebindingAndCrossSiteApiRequests() throws Exception {
+        int port=receiver.getListeningPort();
+        assertEquals(403,rawRequest("attacker.example:"+port,"http://attacker.example:"+port,null,"/v1/info"));
+        assertEquals(403,rawRequest("127.0.0.1:1",null,null,"/v1/info"));
+        assertEquals(403,rawRequest("127.0.0.1:"+port,null,"cross-site","/v1/info"));
+        assertEquals(200,rawRequest("127.0.0.1:"+port,null,"cross-site","/")); // Scanning/clicking a QR may be an external navigation.
+        assertEquals(200,rawRequest("tv.local:"+port,"http://tv.local:"+port,"same-origin","/v1/info"));
     }
     @Test public void sponsorUnionBoundsAndSeekBack() {
         SponsorSegments ranges=new SponsorSegments(Arrays.asList(new double[]{5,10},new double[]{9,12},new double[]{-2,4},new double[]{Double.NaN,20},new double[]{18,22}));

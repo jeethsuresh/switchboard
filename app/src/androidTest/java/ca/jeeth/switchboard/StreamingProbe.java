@@ -24,6 +24,9 @@ public final class StreamingProbe extends Instrumentation {
     @Override public void onStart(){new Thread(()->{Bundle result=new Bundle();Activity activity=null;NanoHTTPD fixture=null;try{
         fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){try{InputStream in=getContext().getAssets().open("stream-fixture.mp4");return newChunkedResponse(Response.Status.OK,"video/mp4",in);}catch(Exception e){return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","");}}};fixture.start(5000,true);
         activity=startActivitySync(new Intent(getTargetContext(),StreamingActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
+        HttpURLConnection page=(HttpURLConnection)new URL("http://127.0.0.1:8787/").openConnection();
+        page.setConnectTimeout(5000);page.setReadTimeout(5000);
+        try {check(page.getResponseCode()==200,"Bundled web sender unavailable on Android");try(InputStream in=page.getInputStream()){ByteArrayOutputStream html=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;while((n=in.read(buffer))!=-1)html.write(buffer,0,n);check(html.toString("UTF-8").contains("id=\"pair-form\""),"Sender assets missing in APK");}}finally{page.disconnect();}
         ReceiverServer receiver=(ReceiverServer)field(activity,"server");String token=post("/v1/pair",new JSONObject().put("pin",receiver.pin()).put("clientId","instrumentation-probe"),null).getString("token");
         post("/v1/play",new JSONObject().put("requestId","probe-video").put("url","http://127.0.0.1:"+fixture.getListeningPort()+"/video.mp4").put("direct",true),token);
         Activity target=activity;AtomicReference<ExoPlayer> current=new AtomicReference<>();long deadline=SystemClock.uptimeMillis()+45000;boolean played=false;

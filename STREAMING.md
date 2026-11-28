@@ -4,12 +4,18 @@ Open **Streaming** beneath HDMI 3 (Left from the center → Down twice). The TV 
 
 ## Connect once
 
-1. Install Switchboard TV 0.4.0 on the TV and Switchboard Send on Android, macOS, or Linux.
-2. Put both devices on the same trusted network and open Streaming on the TV.
-3. In Send, choose **Find TVs**, or enter the TV's displayed `http://IP:8787` address. Enter the TV's six-digit PIN and select Pair.
-4. Paste a YouTube video, YouTube livestream, Twitch channel/VOD, direct media URL, or supported web page URL and select **Send to TV**. Android also accepts links through the system Share menu.
+1. Install Switchboard TV 0.4.1 on the TV and open Streaming.
+2. Scan the QR code with your phone, or type the TV’s displayed `http://IP:8787/` address into a browser on the same trusted network.
+3. Enter the six-digit PIN shown on the TV and select Connect. The browser remembers its own pairing; the QR contains only the address.
+4. Paste a YouTube video, YouTube livestream, Twitch channel/VOD, direct media URL, or supported web page URL and select **Send to TV**. Pause/Play/Stop and current playback status are available on the page.
 
-Pairing survives restarts. Each TV has a persistent UUID and each sender receives its own random token. Saved TVs are rediscovered by UUID, so a DHCP address change does not require pairing again; Find TVs retries discovery if necessary. A router's client isolation, VPN, or blocked multicast may require entering the current address manually. **Forget paired devices** on the TV revokes all tokens; Forget in Send removes only that sender's local saved connection. No hosted service, account, subscription, or Google Cast receiver is required.
+The page, JavaScript, and styles are bundled inside the TV APK and served directly by Switchboard while Streaming is open. No sender app installation, Internet-hosted page, external fonts, analytics, or third-party QR service is involved. Closing Streaming closes the website and receiver together. The QR updates if the TV’s network address changes.
+
+Browser pairing is saved in that browser’s local storage, scoped to the TV UUID and current origin. Private browsing/storage restrictions may limit pairing to the current tab. Forget this browser removes its saved token; Forget paired devices on the TV revokes all senders. If the TV’s IP changes, rescan and pair the new address; browser storage cannot migrate between origins. Native sender apps retain discovery by TV UUID and continue to support embedded media detection and scoped login cookies. Android also accepts links through the system Share menu.
+
+The web page sends original URLs for the TV to resolve. Browsers cannot inspect another site’s player or cookies through this page; use the native sender for that kind of detection. Public hosting is not needed and can introduce HTTPS-to-LAN browser restrictions.
+
+Native sender pairing survives restarts. Each TV has a persistent UUID and each sender receives its own random token. Saved TVs are rediscovered by UUID, so a DHCP address change does not require pairing again; Find TVs retries discovery if necessary. A router's client isolation, VPN, or blocked multicast may require entering the current address manually. **Forget paired devices** on the TV revokes all tokens; Forget in Send removes only that sender's local saved connection. No hosted service, account, subscription, or Google Cast receiver is required.
 
 The **original page/channel URL** is retained. The TV resolves signed CDN URLs when playback starts; those temporary URLs are never treated as permanent bookmarks. A source itself can still be removed, made private, or require an account. Detected CDN media links can expire; reopen the source page to detect a new link.
 
@@ -33,17 +39,18 @@ Detected media sends include only its URL, MIME type, browser User-Agent/Referer
 
 ## Local-network protocol
 
-The receiver listens only while Streaming is open, on TCP 8787. DNS-SD service `_switchboard._tcp.` advertises `id` and `protocol=1`. There is no background receiver, wake-on-cast, router forwarding, or Internet relay.
+The receiver and sender website listen only while Streaming is open, on TCP 8787. DNS-SD service `_switchboard._tcp.` advertises `id` and `protocol=1`. There is no background receiver, wake-on-cast, router forwarding, or Internet relay.
 
 | Request | Authorization | Body/result |
 | --- | --- | --- |
+| `GET /`, `/sender.js`, `/sender.css` | None | Bundled web sender assets |
 | `GET /v1/info` | None | `{protocol:1,id,name}` |
 | `POST /v1/pair` | On-screen PIN | `{pin,clientId}` → `{protocol:1,id,token}` |
 | `POST /v1/play` | `Authorization: Bearer TOKEN` | `{requestId,url,direct?,mime?,headers?,sponsorBlock?}` |
 | `POST /v1/control` | Bearer | `{requestId,command}`; pause/resume/stop, or seek with nonnegative `seconds` |
 | `GET /v1/status` | Bearer | `{state,error,positionSeconds}`; accepted playback requests may subsequently fail |
 
-Only HTTP(S) source URLs are accepted. Request JSON is capped at 16 KiB. Browser Origin requests are rejected, credentials are compared in constant time, PIN attempts are limited to five/minute, and at most 16 senders are saved. The PIN rotates every ten minutes. A bounded 64-entry request-ID set prevents duplicate commands within a receiver session. Four workers and socket timeouts bound connection handling. No video titles, URLs, PINs, or tokens are logged by application code.
+Only HTTP(S) source URLs are accepted. Request JSON is capped at 16 KiB. Browser requests are accepted only from the exact receiver origin; foreign/null Origins and cross-site API requests are rejected. Host headers are restricted to IP literals, localhost, or local mDNS names at the receiver port to prevent public-domain DNS rebinding. There is no permissive CORS. Static resources use a restrictive CSP and deny framing; credentials are compared in constant time, PIN attempts are limited to five/minute, and at most 16 senders are saved. The PIN rotates every ten minutes. A bounded 64-entry request-ID set prevents duplicate commands within a receiver session. Four workers and socket timeouts bound connection handling. No video titles, URLs, PINs, or tokens are logged by application code. The isolated test fixture logs only its synthetic requests and generated fixture PIN for browser regression tests.
 
 Pairing/control use local HTTP, not TLS: use a trusted LAN, and do not expose the port publicly. Tokens live in app-private Android preferences and a private desktop configuration file (OS-backed encryption where available). The TV stores no browser cookies or source history; detected-media headers exist only for the current request/player. This feature adds Internet/LAN media dependencies to the formerly dependency-free launcher, but the receiver and player initialize only when Streaming is opened.
 
@@ -53,7 +60,7 @@ Requires JDK 17+, Android SDK 36 and the pinned Gradle wrapper. The new Android 
 
 ```sh
 bash tests/run-tests.sh
-./gradlew :cast-protocol:test :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
+./gradlew :cast-protocol:test :app:testDebugUnitTest :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
 ```
 
 Outputs are `app/build/outputs/apk/debug/app-debug.apk` and `sender-android/build/outputs/apk/debug/sender-android-debug.apk`. These development APKs use a debug key; preserve your existing signing key when updating an installed TV APK. Do not uninstall the existing launcher just to install an APK signed by a different key: that would erase its preferences and mappings.
@@ -83,3 +90,7 @@ Compilation and fixture tests do not establish live YouTube/Twitch availability 
 
 On an isolated API 34+ emulator, build both instrumentation APKs with
 `./gradlew :app:assembleDebugAndroidTest :sender-android:assembleDebugAndroidTest -PprobeRunner=ca.jeeth.switchboard.StreamingProbe`, then run `bash tests/run-device-tests.sh`. The script installs only the built apps/test APKs and changes navigation/animation settings on the selected emulator. It must not be run against the owner's physical TV. The receiver probe uses a synthetic local MP4 and checks authenticated play/pause/stop plus listener teardown. The sender probe injects actual OS left/right gestures, cancellation, hardware Back, a modal, and IME dismissal. CI runs these with an accelerated Android 15 emulator.
+
+### Web sender regression
+
+Build `./gradlew :cast-protocol:webSenderTestClasspath`, install the existing desktop test dependencies with `cd sender-desktop && npm ci && npx playwright install chromium`, then run `node sender-web/test/browser-smoke.cjs` from the repository root. The test launches the actual Java receiver on an ephemeral loopback port and checks mobile pairing, saved tokens, URL sending, controls, SponsorBlock selection, no repeated send on reload, invalid URL rejection, forgetting/revocation, and narrow-screen layout. Requests must stay on the receiver origin. QR unit tests decode the generated matrix back into the exact address and reject pairing secrets in QR URLs.

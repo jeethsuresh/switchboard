@@ -78,3 +78,13 @@ validation. tests/run-device-tests.sh changes emulator navigation settings; do n
 run it on the owner's TV. Existing physical-TV privacy/signing/ADB instructions
 above still apply. Development APKs created on another host may use a different
 debug signing key; preserve the actual installed TV's signing identity for updates.
+
+## TV-hosted browser sender — 2026-11-27
+
+Version 0.4.1 serves a bundled sender page from the existing LAN receiver and
+shows a locally generated QR code, URL, and PIN on the Streaming screen.
+Browser pairing uses the existing token API; native clients continue to work.
+Exact-origin and restricted-Host checks protect the new browser surface without
+opening general CORS. The QR contains the address alone and updates on network
+changes. HTTP LAN access and the physical TV/signing/ADB instructions still apply.
+See STREAMING.md for browser storage and arbitrary-site detection limits.

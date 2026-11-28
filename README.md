@@ -1,13 +1,14 @@
-# Switchboard TV 0.4.0
+# Switchboard TV 0.4.1
 
 Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Tested on the owner's Android 12 / API 31 TV. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
 
 ## Streaming and sender apps
 
-**Streaming** sits beneath the HDMI buttons. Open it to wait for a paired Android,
-macOS, or Linux **Switchboard Send** app. Send a permanent YouTube/Twitch/page URL
+**Streaming** sits beneath the HDMI buttons. Scan its QR code to open the TV-hosted sender in a phone or desktop browser,
+then enter the on-screen PIN once. No sender app is required. The native Android,
+macOS, and Linux **Switchboard Send** apps remain available for web media detection. Send a permanent YouTube/Twitch/page URL
 for fresh extraction and native TV playback, with SponsorBlock for YouTube VOD and
-filtering of marked Twitch ad segments. Senders also detect underlying HTML5 and
+filtering of marked Twitch ad segments. Native senders also detect underlying HTML5 and
 legacy Flash-hosted media URLs. See [STREAMING.md](STREAMING.md) for installation,
 protocol, build commands, supported formats, and playback/advertising limitations.
 

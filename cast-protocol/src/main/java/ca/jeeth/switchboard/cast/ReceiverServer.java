@@ -2,12 +2,14 @@ package ca.jeeth.switchboard.cast;
 
 import fi.iki.elonen.NanoHTTPD;
 import org.json.*;
+import java.io.*;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
 
-/** LAN-only, versioned receiver protocol. No browser CORS or unauthenticated playback. */
+/** LAN-only receiver and same-origin web sender. Playback always requires pairing. */
 public final class ReceiverServer extends NanoHTTPD {
     public static final int PORT = 8787;
     public interface Storage { String get(String key); void put(String key, String value); }
@@ -54,16 +56,64 @@ public final class ReceiverServer extends NanoHTTPD {
     }
     private Response json(Response.Status status,JSONObject body) {
         Response r=newFixedLengthResponse(status,"application/json",body.toString());
+        return secure(r);
+    }
+    private Response secure(Response r) {
         r.closeConnection(true);
-        r.addHeader("Cache-Control","no-store");r.addHeader("X-Content-Type-Options","nosniff");return r;
+        r.addHeader("Cache-Control","no-store");r.addHeader("X-Content-Type-Options","nosniff");
+        r.addHeader("Referrer-Policy","no-referrer");r.addHeader("X-Frame-Options","DENY");
+        r.addHeader("Cross-Origin-Resource-Policy","same-origin");
+        r.addHeader("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
+        return r;
+    }
+    private Response asset(String file,String type) throws IOException {
+        try(InputStream in=ReceiverServer.class.getResourceAsStream("/web/"+file)) {
+            if(in==null)return error(Response.Status.NOT_FOUND,"Sender page unavailable");
+            ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;
+            while((n=in.read(buffer))!=-1)bytes.write(buffer,0,n);
+            byte[] data=bytes.toByteArray();
+            return secure(newFixedLengthResponse(Response.Status.OK,type,new ByteArrayInputStream(data),data.length));
+        }
+    }
+    /** Reject public DNS names to prevent a rebinding site becoming an accepted origin. */
+    private URI receiverOrigin(IHTTPSession session) {
+        try {
+            String host=session.getHeaders().getOrDefault("host","");
+            URI origin=new URI("http://"+host);
+            if(origin.getRawUserInfo()!=null||origin.getRawQuery()!=null||origin.getRawFragment()!=null||!origin.getRawPath().isEmpty())return null;
+            int port=origin.getPort()<0?80:origin.getPort();if(port!=getListeningPort())return null;
+            String name=origin.getHost();if(name==null)return null;
+            if(name.equalsIgnoreCase("localhost")||name.toLowerCase(Locale.ROOT).matches("[a-z0-9.-]+\\.local"))return origin;
+            if(name.startsWith("[")&&name.endsWith("]")&&name.substring(1,name.length()-1).matches("[a-fA-F0-9:.]+"))return origin;
+            String[] parts=name.split("\\.",-1);if(parts.length!=4)return null;
+            for(String part:parts)if(!part.matches("0|[1-9][0-9]{0,2}")||Integer.parseInt(part)>255)return null;
+            return origin;
+        }catch(Exception invalid){return null;}
+    }
+    private boolean browserAllowed(IHTTPSession session,URI receiver) {
+        String supplied=session.getHeaders().get("origin");
+        if(supplied==null)return true; // Native senders and ordinary same-origin GETs.
+        try {
+            URI origin=new URI(supplied);
+            return "http".equals(origin.getScheme())&&origin.getHost()!=null&&origin.getHost().equalsIgnoreCase(receiver.getHost())
+                &&(origin.getPort()<0?80:origin.getPort())==(receiver.getPort()<0?80:receiver.getPort())
+                &&origin.getRawUserInfo()==null&&origin.getRawQuery()==null&&origin.getRawFragment()==null&&origin.getRawPath().isEmpty();
+        }catch(Exception invalid){return false;}
     }
     private Response error(Response.Status status,String message) {
         try{return json(status,new JSONObject().put("error",message));}catch(JSONException impossible){throw new IllegalStateException(impossible);}
     }
     @Override public Response serve(IHTTPSession session) {
         try {
-            if(session.getHeaders().containsKey("origin"))return error(Response.Status.FORBIDDEN,"Use a Switchboard sender app");
+            URI receiver=receiverOrigin(session);
+            if(receiver==null||!browserAllowed(session,receiver))return error(Response.Status.FORBIDDEN,"Open the sender address shown on the TV");
             String path=session.getUri();
+            if(session.getMethod()==Method.GET||session.getMethod()==Method.HEAD) {
+                if(path.equals("/")||path.equals("/index.html"))return asset("index.html","text/html; charset=utf-8");
+                if(path.equals("/sender.css"))return asset("sender.css","text/css; charset=utf-8");
+                if(path.equals("/sender.js"))return asset("sender.js","text/javascript; charset=utf-8");
+            }
+            if("cross-site".equals(session.getHeaders().get("sec-fetch-site")))return error(Response.Status.FORBIDDEN,"Open the sender address shown on the TV");
             if(session.getMethod()==Method.GET && path.equals("/v1/info"))
                 return json(Response.Status.OK,new JSONObject().put("protocol",1).put("id",id).put("name","Switchboard TV"));
             if(session.getMethod()==Method.GET && path.equals("/v1/status"))

@@ -6,3 +6,13 @@ dependencies {
     testImplementation 'org.json:json:20240303'
     testImplementation 'junit:junit:4.13.2'
 }
+
+// Reusable JVM fixture for exercising the real receiver in browser tests and local previews.
+def webTestClasspath = sourceSets.test.runtimeClasspath
+def webTestClasspathFile = layout.buildDirectory.file('web-test-classpath.txt').get().asFile
+tasks.register('webSenderTestClasspath') {
+    dependsOn testClasses
+    inputs.files(webTestClasspath)
+    outputs.file(webTestClasspathFile)
+    doLast { webTestClasspathFile.text = webTestClasspath.asPath }
+}

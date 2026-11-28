@@ -18,7 +18,7 @@ jobs:
       - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - run: bash tests/run-tests.sh
-      - run: ./gradlew :cast-protocol:test :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
+      - run: ./gradlew :cast-protocol:test :app:testDebugUnitTest :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
       - uses: actions/upload-artifact@v4
         with:
           name: switchboard-android
@@ -85,6 +85,17 @@ jobs:
             export SWITCHBOARD_SEND_EXECUTABLE='./dist/mac/Switchboard Send.app/Contents/MacOS/Switchboard Send'
           fi
           npm run test:ui
+      - if: matrix.platform == 'linux'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: matrix.platform == 'linux'
+        run: ../gradlew -p .. :cast-protocol:webSenderTestClasspath
+      - if: matrix.platform == 'linux'
+        run: npx playwright install --with-deps chromium
+      - if: matrix.platform == 'linux'
+        run: node ../sender-web/test/browser-smoke.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: switchboard-send-${{ matrix.platform }}
