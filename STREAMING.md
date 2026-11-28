@@ -4,7 +4,7 @@ Open **Streaming** beneath HDMI 3 (Left from the center → Down twice). The TV 
 
 ## Connect once
 
-1. Install Switchboard TV 0.4.1 on the TV and open Streaming.
+1. Install Switchboard TV 0.4.2 on the TV and open Streaming.
 2. Scan the QR code with your phone, or type the TV’s displayed `http://IP:8787/` address into a browser on the same trusted network.
 3. Enter the six-digit PIN shown on the TV and select Connect. The browser remembers its own pairing; the QR contains only the address.
 4. Paste a YouTube video, YouTube livestream, Twitch channel/VOD, direct media URL, or supported web page URL and select **Send to TV**. Pause/Play/Stop and current playback status are available on the page.
@@ -19,9 +19,17 @@ Native sender pairing survives restarts. Each TV has a persistent UUID and each 
 
 The **original page/channel URL** is retained. The TV resolves signed CDN URLs when playback starts; those temporary URLs are never treated as permanent bookmarks. A source itself can still be removed, made private, or require an account. Detected CDN media links can expire; reopen the source page to detect a new link.
 
+## Shared watch queue
+
+Use **Add to queue** in the browser sender, with an optional name. Everyone paired with the same TV sees the same pending videos and can use **Up**, **Down**, **Remove**, or **Play now**. Changes refresh on other visible sender tabs every three seconds. Stale reorder/removal requests return a conflict and refresh the list instead of overwriting another person's edits. The queue holds up to 100 videos.
+
+Adding while the TV is idle starts the first queued video. Otherwise the new item waits. Videos advance automatically when playback finishes; **Next** advances manually, including out of a livestream. **Send to TV** still replaces current playback immediately and preserves the pending queue. A failed video waits for a new URL or Next rather than silently draining the list. Clear queue removes pending items and leaves current playback alone.
+
+Pending entries are saved privately on the TV across closing Streaming or restarting the app. Reopening Streaming waits for a sender; editing/removing a saved entry does not start playback. Select Play now or Next to resume. Only original source URLs, optional names and SponsorBlock choices are saved. Signed media links and source cookies are never added to queue storage. The native sender apps retain their immediate-send controls; queue editing is available through any phone/desktop browser at the TV's QR address.
+
 ## Playback and ads
 
-The TV uses Media3 ExoPlayer and Android's native media codecs, including HLS and DASH. Separate YouTube video/audio tracks are merged during playback, without downloading or transcoding a complete video on the sender. Remote D-pad/player controls work; senders offer Pause, Play, Stop, and playback status. Codec, HDR, maximum resolution, and audio support depend on the TV hardware and the source.
+The TV uses Media3 ExoPlayer and Android's native media codecs, including HLS and DASH. Separate YouTube video/audio tracks are merged during playback, without downloading or transcoding a complete video on the sender. Finite byte-range requests honor the extractor’s chunk-size hint for progressive YouTube media. This avoids the CDN throttling seen with an open-ended request, while preserving the full file length and arbitrary seeks. HLS/DASH manifests and unrelated media servers keep their normal request paths. Remote D-pad/player controls work; senders offer Pause, Play, Stop, and playback status. Codec, HDR, maximum resolution, and audio support depend on the TV hardware and the source.
 
 YouTube is resolved using the bundled yt-dlp Android runtime and QuickJS, without loading the advertising player. The extractor checks for an official yt-dlp update on the first page lookup each day; the TV also has an explicit Update video extractor button. Official YouTube JavaScript challenge components may be fetched by yt-dlp. YouTube changes can require new extractor/runtime releases, and login challenges or region restrictions can prevent playback.
 
@@ -47,12 +55,14 @@ The receiver and sender website listen only while Streaming is open, on TCP 8787
 | `GET /v1/info` | None | `{protocol:1,id,name}` |
 | `POST /v1/pair` | On-screen PIN | `{pin,clientId}` → `{protocol:1,id,token}` |
 | `POST /v1/play` | `Authorization: Bearer TOKEN` | `{requestId,url,direct?,mime?,headers?,sponsorBlock?}` |
-| `POST /v1/control` | Bearer | `{requestId,command}`; pause/resume/stop, or seek with nonnegative `seconds` |
-| `GET /v1/status` | Bearer | `{state,error,positionSeconds}`; accepted playback requests may subsequently fail |
+| `POST /v1/control` | Bearer | `{requestId,command}`; pause/resume/stop/next, or seek with nonnegative `seconds` |
+| `GET /v1/queue` | Bearer | `{revision,items,limit}`; TV-owned pending videos |
+| `POST /v1/queue` | Bearer | `{requestId,command,...}`; add with `url,title?,sponsorBlock?`; move/remove/play with `id,revision`; move uses `beforeId` (empty means end); clear uses `revision` |
+| `GET /v1/status` | Bearer | `{state,error,positionSeconds,title,url}`; accepted playback requests may subsequently fail |
 
 Only HTTP(S) source URLs are accepted. Request JSON is capped at 16 KiB. Browser requests are accepted only from the exact receiver origin; foreign/null Origins and cross-site API requests are rejected. Host headers are restricted to IP literals, localhost, or local mDNS names at the receiver port to prevent public-domain DNS rebinding. There is no permissive CORS. Static resources use a restrictive CSP and deny framing; credentials are compared in constant time, PIN attempts are limited to five/minute, and at most 16 senders are saved. The PIN rotates every ten minutes. A bounded 64-entry request-ID set prevents duplicate commands within a receiver session. Four workers and socket timeouts bound connection handling. No video titles, URLs, PINs, or tokens are logged by application code. The isolated test fixture logs only its synthetic requests and generated fixture PIN for browser regression tests.
 
-Pairing/control use local HTTP, not TLS: use a trusted LAN, and do not expose the port publicly. Tokens live in app-private Android preferences and a private desktop configuration file (OS-backed encryption where available). The TV stores no browser cookies or source history; detected-media headers exist only for the current request/player. This feature adds Internet/LAN media dependencies to the formerly dependency-free launcher, but the receiver and player initialize only when Streaming is opened.
+Pairing/control use local HTTP, not TLS: use a trusted LAN, and do not expose the port publicly. Tokens live in app-private Android preferences and a private desktop configuration file (OS-backed encryption where available). The TV stores the explicitly shared pending queue, rather than a general viewing history. Detected-media headers exist only for the current request/player; browser cookies are not persisted by the TV. This feature adds Internet/LAN media dependencies to the formerly dependency-free launcher, but the receiver and player initialize only when Streaming is opened.
 
 ## Build
 
@@ -84,13 +94,17 @@ Linux ships a portable tar.gz; extract and run `switchboard-send`. macOS ships s
 
 Regression tests exercise real receiver HTTP sockets, pairing persistence/revocation/rate limits, authorization, rejected origins/URLs/headers, bounded bodies, duplicate commands, sponsor ranges, marked Twitch ad gaps, destination branches/bounds, and the launcher Streaming focus path. Desktop smoke tests exercise actual Electron pairing, original-URL sending, controls/status, DOM/network media detection, scoped-cookie forwarding, and remote-page isolation against a local fixture.
 
-Compilation and fixture tests do not establish live YouTube/Twitch availability or physical TV codec behavior. Those require on-device playback with real streams. macOS archives built on Linux are structurally verified; launching them requires macOS. Preserve the physical-TV/ADB instructions in HANDOFF.md when performing device testing.
+Compilation and fixture tests alone do not establish live service availability. Actual TV audio/video decoder and SponsorBlock checks are documented in [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md); those observations apply to the tested sources and dates. macOS archives built on Linux are structurally verified; launching them requires macOS. Preserve the physical-TV/ADB instructions in HANDOFF.md when performing device testing.
 
 ### Emulator probes
 
 On an isolated API 34+ emulator, build both instrumentation APKs with
-`./gradlew :app:assembleDebugAndroidTest :sender-android:assembleDebugAndroidTest -PprobeRunner=ca.jeeth.switchboard.StreamingProbe`, then run `bash tests/run-device-tests.sh`. The script installs only the built apps/test APKs and changes navigation/animation settings on the selected emulator. It must not be run against the owner's physical TV. The receiver probe uses a synthetic local MP4 and checks authenticated play/pause/stop plus listener teardown. The sender probe injects actual OS left/right gestures, cancellation, hardware Back, a modal, and IME dismissal. CI runs these with an accelerated Android 15 emulator.
+`./gradlew :app:assembleDebugAndroidTest :sender-android:assembleDebugAndroidTest -PprobeRunner=ca.jeeth.switchboard.StreamingProbe`, then run `bash tests/run-device-tests.sh`. The script installs only the built apps/test APKs and changes navigation/animation settings on the selected emulator. It must not be run against the owner's physical TV. The receiver probe uses a synthetic local MP4 and checks authenticated play/pause/stop, finite CDN range/seek/EOF behavior, native shared-queue order/completion/Next/stop, plus listener teardown. The sender probe injects actual OS left/right gestures, cancellation, hardware Back, a modal, and IME dismissal. CI runs these with an accelerated Android 15 emulator.
 
 ### Web sender regression
 
 Build `./gradlew :cast-protocol:webSenderTestClasspath`, install the existing desktop test dependencies with `cd sender-desktop && npm ci && npx playwright install chromium`, then run `node sender-web/test/browser-smoke.cjs` from the repository root. The test launches the actual Java receiver on an ephemeral loopback port and checks mobile pairing, saved tokens, URL sending, controls, SponsorBlock selection, no repeated send on reload, invalid URL rejection, forgetting/revocation, and narrow-screen layout. Requests must stay on the receiver origin. QR unit tests decode the generated matrix back into the exact address and reject pairing secrets in QR URLs.
+
+### Opt-in real-media tests
+
+`LivePlaybackProbe` is separate from the emulator setup script. It requires `-e allowExternal true` and an explicitly selected public source URL. It does not alter navigation, animation, power or accessibility settings. Build with `-PprobeRunner=ca.jeeth.switchboard.LivePlaybackProbe`, sign the temporary test APK with the installed TV app's matching key, and use `am instrument -w -e allowExternal true -e url URL ca.jeeth.switchboard.test/ca.jeeth.switchboard.LivePlaybackProbe`. `observeMs` sets the playback observation period and `noRebuffer=true` fails on any buffering after playback starts. Optional `sponsorAt`/`sponsorEnd` test the actual TV toggle both off and on. `mode=queue` and `mode=range` use only local synthetic fixtures. Remove the test package and rebind the existing remote guard after testing; preserve the exact accessibility configuration as described in HANDOFF.md.

@@ -88,3 +88,24 @@ Exact-origin and restricted-Host checks protect the new browser surface without
 opening general CORS. The QR contains the address alone and updates on network
 changes. HTTP LAN access and the physical TV/signing/ADB instructions still apply.
 See STREAMING.md for browser storage and arbitrary-site detection limits.
+
+## Shared queue and physical playback — 2026-11-28
+
+Version 0.4.2 adds a persistent TV-owned pending queue, shared browser editing,
+automatic completion/Next, and correct buffering status. Original-key-signed 0.4.1
+and then 0.4.2 were installed in place on the owner's TV. Launcher preferences and
+six remote mappings were preserved. The original matching development key is kept
+outside this repository; do not replace the app with an APK signed by another key.
+
+Real TV tests exercised YouTube VOD, the current YouTube channel livestream,
+Twitch live/VOD, and SponsorBlock's real on/off seek. A deterministic 4.6-second
+YouTube buffer starvation was traced to open-ended progressive CDN requests;
+0.4.2 uses finite ranges while preserving the extractor's full-file size and seek
+offsets. See PLAYBACK_VALIDATION.md for measured results and limitations.
+
+Use LivePlaybackProbe only with explicit authorization for actual TV/media testing.
+It does not run tests/run-device-tests.sh or modify TV navigation/power settings.
+Queue/range fixture checks are also included in the isolated emulator probe.
+Keep connection addresses, keys, test credentials, viewing data and screenshots
+out of the repository. Preserve the original accessibility list, rebind the guard
+after updates/instrumentation, and verify Bound services before finishing.

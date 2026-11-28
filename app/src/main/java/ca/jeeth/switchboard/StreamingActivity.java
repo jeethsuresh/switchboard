@@ -43,6 +43,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     private boolean active;
     private volatile String state="waiting",error="";
     private volatile long position;
+    private volatile String currentTitle="",currentUrl="";
     private SponsorSegments segments=new SponsorSegments(Collections.emptyList());
     private boolean skipSponsors=true;
     private final Runnable tick=new Runnable(){public void run(){
@@ -69,6 +70,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         revoke=new Button(this);revoke.setText("Forget paired devices");actions.addView(revoke);revoke.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Forget all senders?").setMessage("Saved sender connections will need the TV PIN again.").setNegativeButton("Cancel",null).setPositiveButton("Forget",(d,w)->{server.revoke();pin.setText("TV PIN   "+server.pin());}).show());
         Button sponsors=new Button(this);sponsors.setText("SponsorBlock: on");actions.addView(sponsors);sponsors.setOnClickListener(v->{skipSponsors=!skipSponsors;sponsors.setText("SponsorBlock: "+(skipSponsors?"on":"off"));});
         Button update=new Button(this);update.setText("Update video extractor");actions.addView(update);update.setOnClickListener(v->{update.setEnabled(false);status.setText("Updating video extractor…");resolver.execute(()->{String result;try{YoutubeDL.getInstance().init(this);YoutubeDL.getInstance().updateYoutubeDL(this,YoutubeDL.UpdateChannel._STABLE);result="Video extractor is up to date";}catch(Exception e){result="Update failed. Check the TV’s internet connection.";}String text=result;main.post(()->{status.setText(text);update.setEnabled(true);});});});
+        Button next=new Button(this);next.setText("Next video");actions.addView(next);next.setOnClickListener(v->nextVideo(true));
         revoke.requestFocus();
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
@@ -111,25 +113,31 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         case "resume":if(player!=null)player.play();break;
         case "seek":if(player!=null&&player.isCurrentMediaItemSeekable())player.seekTo((long)Math.min(request.getDouble("seconds")*1000,Math.max(0,player.getDuration())));break;
         case "stop":stopVideo();break;
+        case "next":nextVideo(true);break;
+        case "queue-added":if(state.equals("waiting")||state.equals("ended"))nextVideo(false);break;
     }}catch(Exception e){failed("Could not play that source. Try another video URL.");}});}
-    @Override public JSONObject status(){try{return new JSONObject().put("state",state).put("error",error).put("positionSeconds",position/1000.0);}catch(JSONException e){throw new IllegalStateException(e);}}
+    @Override public JSONObject status(){try{return new JSONObject().put("state",state).put("error",error).put("positionSeconds",position/1000.0).put("title",currentTitle).put("url",currentUrl);}catch(JSONException e){throw new IllegalStateException(e);}}
+    private void nextVideo(boolean stopIfEmpty){JSONObject next=server.takeNext();if(next!=null)play(next);else if(stopIfEmpty)stopVideo();}
     private void cancelResolve(){generation++;if(resolving!=null)resolving.cancel(true);if(!processId.isEmpty())YoutubeDL.getInstance().destroyProcessById(processId);processId="";}
     private void play(JSONObject request){
-        cancelResolve();releasePlayer();waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
+        cancelResolve();releasePlayer();currentUrl=request.optString("url");currentTitle=request.optString("title","");waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
         resolving=resolver.submit(()->{try{StreamResolver.Result result=StreamResolver.resolve(getApplicationContext(),request,job);main.post(()->{if(!active||generation!=version)return;
-            segments=result.segments;player=new ExoPlayer.Builder(this).build();playerView.setPlayer(player);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);playerView.requestFocus();
-            player.addListener(new Player.Listener(){public void onPlayerError(PlaybackException e){failed("Playback failed. This stream may have expired or use an unsupported codec. Send its original page URL again.");}
-                public void onPlaybackStateChanged(int s){state=s==Player.STATE_BUFFERING?"buffering":s==Player.STATE_ENDED?"ended":player.isPlaying()?"playing":"paused";}
-                public void onIsPlayingChanged(boolean playing){state=playing?"playing":"paused";}});
+            currentTitle=result.info.optString("title",currentTitle);segments=result.segments;player=new ExoPlayer.Builder(this).build();final ExoPlayer current=player;playerView.setPlayer(player);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);playerView.requestFocus();
+            player.addListener(new Player.Listener(){
+                private boolean ended;
+                public void onPlayerError(PlaybackException e){if(player==current)failed("Playback failed. This stream may have expired or use an unsupported codec. Send its original page URL again.");}
+                private void refresh(){if(player!=current)return;int s=current.getPlaybackState();state=s==Player.STATE_BUFFERING?"buffering":s==Player.STATE_ENDED?"ended":current.isPlaying()?"playing":"paused";}
+                public void onPlaybackStateChanged(int s){refresh();if(player==current&&s==Player.STATE_ENDED&&!ended){ended=true;main.post(()->{if(active&&player==current)nextVideo(false);});}}
+                public void onIsPlayingChanged(boolean playing){refresh();}});
             player.setMediaSource(result.source);player.prepare();player.play();
             if(!result.sponsorAvailable)Toast.makeText(this,"SponsorBlock unavailable for this video",Toast.LENGTH_LONG).show();
         });}catch(Exception e){main.post(()->{if(active&&generation==version)failed("Could not open this video. Check the URL, livestream availability, and internet connection. Try Update video extractor if YouTube changed.");});}});
         main.postDelayed(()->{if(active&&generation==version&&state.equals("resolving")){cancelResolve();failed("Video lookup timed out. Try again or update the extractor.");}},60000);
     }
     private void failed(String message){releasePlayer();error=message;state="error";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText(message);revoke.requestFocus();}
-    private void releasePlayer(){if(player!=null){playerView.setPlayer(null);player.release();player=null;}position=0;}
-    private void stopVideo(){cancelResolve();releasePlayer();state="waiting";error="";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText("Waiting for the next video…");}
-    @Override public boolean dispatchKeyEvent(KeyEvent event){if(player!=null&&playerView.dispatchKeyEvent(event))return true;return super.dispatchKeyEvent(event);}
+    private void releasePlayer(){if(player!=null){ExoPlayer old=player;player=null;playerView.setPlayer(null);old.release();}position=0;}
+    private void stopVideo(){cancelResolve();releasePlayer();state="waiting";error="";currentTitle="";currentUrl="";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText("Waiting for the next video…");}
+    @Override public boolean dispatchKeyEvent(KeyEvent event){if(event.getKeyCode()==KeyEvent.KEYCODE_MEDIA_NEXT){if(event.getAction()==KeyEvent.ACTION_UP)nextVideo(true);return true;}if(player!=null&&playerView.dispatchKeyEvent(event))return true;return super.dispatchKeyEvent(event);}
     @Override public void onBackPressed(){if(player!=null||state.equals("resolving"))stopVideo();else super.onBackPressed();}
     @Override protected void onStop(){active=false;main.removeCallbacksAndMessages(null);cancelResolve();releasePlayer();if(server!=null)server.stop();if(connectivity!=null&&networkChanges!=null)try{connectivity.unregisterNetworkCallback(networkChanges);}catch(RuntimeException ignored){}if(nsd!=null&&registration!=null)try{nsd.unregisterService(registration);}catch(Exception ignored){}super.onStop();}
     @Override protected void onDestroy(){resolver.shutdownNow();super.onDestroy();}

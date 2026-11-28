@@ -23,6 +23,7 @@ public final class ReceiverServer extends NanoHTTPD {
     private long pinExpires, attemptWindow;
     private int attempts;
     public final String id;
+    private final SharedQueue queue;
     public ReceiverServer(Storage storage, Commands commands) {
         this(PORT,storage,commands);
     }
@@ -34,6 +35,7 @@ public final class ReceiverServer extends NanoHTTPD {
         try { JSONObject stored=new JSONObject(storage.get("tokens"));
             Iterator<String> keys=stored.keys(); while(keys.hasNext()) { String k=keys.next(); tokens.put(k,stored.getString(k)); }
         } catch (JSONException ignored) { }
+        queue=new SharedQueue(storage);
         rotatePin();
         // Bound simultaneous sockets and reject excess work rather than spawning unlimited threads.
         setAsyncRunner(new AsyncRunner() {
@@ -47,6 +49,8 @@ public final class ReceiverServer extends NanoHTTPD {
     public synchronized String pin() { if (System.currentTimeMillis()>pinExpires) rotatePin(); return pin; }
     private void rotatePin() { pin=String.format(Locale.ROOT,"%06d",random.nextInt(1000000));pinExpires=System.currentTimeMillis()+600000; }
     public synchronized void revoke() { tokens.clear();storage.put("tokens","{}");rotatePin(); }
+    public JSONObject queue(){return queue.snapshot();}
+    public JSONObject takeNext(){return queue.take(null);}
     private boolean equal(String a,String b) { return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8),b.getBytes(StandardCharsets.UTF_8)); }
     private synchronized boolean authenticated(IHTTPSession session) {
         String auth=session.getHeaders().getOrDefault("authorization", "");
@@ -118,7 +122,9 @@ public final class ReceiverServer extends NanoHTTPD {
                 return json(Response.Status.OK,new JSONObject().put("protocol",1).put("id",id).put("name","Switchboard TV"));
             if(session.getMethod()==Method.GET && path.equals("/v1/status"))
                 return authenticated(session)?json(Response.Status.OK,commands.status()):error(Response.Status.UNAUTHORIZED,"Pair this device first");
-            if(session.getMethod()!=Method.POST || !(path.equals("/v1/pair")||path.equals("/v1/play")||path.equals("/v1/control")))
+            if(session.getMethod()==Method.GET && path.equals("/v1/queue"))
+                return authenticated(session)?json(Response.Status.OK,queue.snapshot()):error(Response.Status.UNAUTHORIZED,"Pair this device first");
+            if(session.getMethod()!=Method.POST || !(path.equals("/v1/pair")||path.equals("/v1/play")||path.equals("/v1/control")||path.equals("/v1/queue")))
                 return error(Response.Status.NOT_FOUND,"Unknown endpoint");
             if(!path.equals("/v1/pair")&&!authenticated(session))return error(Response.Status.UNAUTHORIZED,"Pair this device first");
             int length=Integer.parseInt(session.getHeaders().getOrDefault("content-length","0"));
@@ -127,6 +133,17 @@ public final class ReceiverServer extends NanoHTTPD {
             Map<String,String> files=new HashMap<>();session.parseBody(files);
             JSONObject body=new JSONObject(files.getOrDefault("postData","{}"));
             if(path.equals("/v1/pair"))return pair(body);
+            String requestId=body.getString("requestId");if(requestId.length()>80||requestId.isEmpty())throw new IllegalArgumentException();
+            if(path.equals("/v1/queue")){
+                synchronized(requests){if(!requests.contains(requestId)){
+                    if(body.optString("command").equals("play")){
+                        if(!body.has("revision"))throw new SharedQueue.Conflict();
+                        commands.accept(queue.takeSelected(body.getString("id"),body.getLong("revision")));
+                    }else{queue.mutate(body);if(body.optString("command").equals("add"))commands.accept(new JSONObject().put("command","queue-added"));}
+                    requests.add(requestId);if(requests.size()>64)requests.remove(requests.iterator().next());
+                }}
+                return json(Response.Status.OK,queue.snapshot());
+            }
             if(path.equals("/v1/play")) {
                 body.put("url",MediaUrl.require(body.getString("url")));
                 JSONObject headers=body.optJSONObject("headers");
@@ -136,12 +153,13 @@ public final class ReceiverServer extends NanoHTTPD {
                     }
                 }
                 body.put("command","play");
-            } else if(!Arrays.asList("pause","resume","stop","seek").contains(body.optString("command")))throw new IllegalArgumentException();
+            } else if(!Arrays.asList("pause","resume","stop","seek","next").contains(body.optString("command")))throw new IllegalArgumentException();
             if(body.optString("command").equals("seek")&&(body.getDouble("seconds")<0||!Double.isFinite(body.getDouble("seconds"))))throw new IllegalArgumentException();
-            String requestId=body.getString("requestId");if(requestId.length()>80||requestId.isEmpty())throw new IllegalArgumentException();
             synchronized(requests) { if(!requests.contains(requestId)) { commands.accept(body);requests.add(requestId);if(requests.size()>64)requests.remove(requests.iterator().next()); } }
             return json(Response.Status.ACCEPTED,new JSONObject().put("accepted",true).put("requestId",requestId));
-        } catch(Exception e) { return error(Response.Status.BAD_REQUEST,"Invalid request"); }
+        } catch(SharedQueue.Conflict changed) { return error(Response.Status.CONFLICT,changed.getMessage()); }
+        catch(IllegalArgumentException invalid) { return error(Response.Status.BAD_REQUEST,invalid.getMessage()==null?"Invalid request":invalid.getMessage()); }
+        catch(Exception e) { return error(Response.Status.BAD_REQUEST,"Invalid request"); }
     }
     private synchronized Response pair(JSONObject body) throws JSONException {
         long now=System.currentTimeMillis();if(now-attemptWindow>60000){attemptWindow=now;attempts=0;}

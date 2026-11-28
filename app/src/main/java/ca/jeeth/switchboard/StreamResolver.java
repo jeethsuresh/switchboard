@@ -72,6 +72,16 @@ final class StreamResolver {
                 if(host.endsWith(".ttvnw.net")||host.endsWith(".jtvnw.net"))hls.setPlaylistParserFactory(new TwitchPlaylistParser());
                 return hls.createMediaSource(item.build());
             }
+        String host=URI.create(url).getHost();long size=format.optLong("filesize",-1);
+        if(size<0&&host!=null&&host.endsWith(".googlevideo.com"))try{
+            for(String pair:URI.create(url).getRawQuery().split("&"))if(pair.startsWith("clen="))size=Long.parseLong(pair.substring(5));
+        }catch(Exception ignored){}
+        if(host!=null&&host.endsWith(".googlevideo.com")&&size>0){
+            final long contentSize=size;
+            JSONObject options=format.optJSONObject("downloader_options");
+            final long chunkSize=Math.max(65536,Math.min(10485760,options==null?1048576:options.optLong("http_chunk_size",1048576)));
+            return new ProgressiveMediaSource.Factory(()->new YoutubeRangeDataSource(http.createDataSource(),contentSize,chunkSize)).createMediaSource(item.build());
+        }
         return new DefaultMediaSourceFactory(context).setDataSourceFactory(http).createMediaSource(item.build());
     }
     private static List<double[]> segments(String videoId,double duration) throws Exception {
