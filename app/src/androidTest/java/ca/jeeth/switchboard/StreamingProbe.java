@@ -34,7 +34,10 @@ public final class StreamingProbe extends Instrumentation {
         check(played,"Native local MP4 playback did not advance");
         post("/v1/control",new JSONObject().put("requestId","probe-pause").put("command","pause"),token);Thread.sleep(300);runOnMainSync(()->check(!current.get().getPlayWhenReady(),"Pause was ignored"));
         post("/v1/control",new JSONObject().put("requestId","probe-stop").put("command","stop"),token);Thread.sleep(300);runOnMainSync(()->{try{check(field(target,"player")==null,"Stop retained player");}catch(Exception e){throw new RuntimeException(e);}});
-        runOnMainSync(target::finish);waitForIdleSync();Thread.sleep(300);
+        runOnMainSync(target::finish);waitForIdleSync();
+        long exitDeadline=SystemClock.uptimeMillis()+5000;AtomicReference<Boolean> destroyed=new AtomicReference<>(false);
+        while(SystemClock.uptimeMillis()<exitDeadline){runOnMainSync(()->destroyed.set(target.isDestroyed()));if(destroyed.get())break;Thread.sleep(100);}
+        check(destroyed.get(),"Streaming Activity did not finish");
         try{new Socket("127.0.0.1",8787).close();throw new AssertionError("Receiver still listening after exit");}catch(ConnectException expected){}
         result.putString("streaming","Native MP4, authenticated pair/play/pause/stop, and listener shutdown passed");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null){Activity a=activity;runOnMainSync(a::finish);}}},"stream-probe").start();}
