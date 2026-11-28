@@ -40,6 +40,8 @@ final class TvInterfaceCheck {
     private void editDialog(String value,boolean save)throws Exception{main(()->{AlertDialog dialog=(AlertDialog)field(panel(),"editor");check(dialog!=null&&dialog.isShowing(),"Native editor not shown");View focus=dialog.getWindow().getDecorView().findFocus();check(focus instanceof EditText,"Name editor lacks input focus");((EditText)focus).setText(value);dialog.getButton(save?AlertDialog.BUTTON_POSITIVE:AlertDialog.BUTTON_NEGATIVE).performClick();return null;});Thread.sleep(150);}
     private void capture(String name)throws Exception{android.graphics.Bitmap shot=probe.getUiAutomation().takeScreenshot();check(shot!=null,"Screenshot unavailable");try(OutputStream out=new FileOutputStream(new File(probe.getTargetContext().getFilesDir(),name))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}finally{shot.recycle();}}
     private StreamingActivity execute()throws Exception{
+        // The CI phone emulator starts in touch mode; TV remotes use focus mode.
+        probe.setInTouchMode(false);probe.waitForIdleSync();
         NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){try{return newChunkedResponse(Response.Status.OK,"video/mp4",probe.getContext().getAssets().open("controls-fixture.mp4"));}catch(Exception e){return newFixedLengthResponse("");}}};fixture.start(5000,true);
         String base="http://127.0.0.1:"+fixture.getListeningPort(),name="Fixture "+UUID.randomUUID().toString().substring(0,6);
         clientId="ui-probe-"+UUID.randomUUID();token=post("join",new JSONObject().put("clientId",clientId).put("name","Interface tester"),false).getString("token");
@@ -47,7 +49,7 @@ final class TvInterfaceCheck {
             main(()->{activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);return null;});
             post("play",new JSONObject().put("url",base+"/controls.mp4").put("title","Control fixture"),true);waitReady();
             main(()->{player().pause();player().seekTo(12000);return null;});waitReady();
-            main(()->{androidx.media3.ui.PlayerView view=(androidx.media3.ui.PlayerView)field(activity,"playerView");view.showController();View play=view.findViewById(androidx.media3.ui.R.id.exo_play_pause);check(play.requestFocus(),"Native play control must take focus");return null;});probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);check(main(()->((View)field(activity,"seekBack")).hasFocus()),"D-pad Up must reach the ten-second toolbar");
+            main(()->{androidx.media3.ui.PlayerView view=(androidx.media3.ui.PlayerView)field(activity,"playerView");view.showController();View play=view.findViewById(androidx.media3.ui.R.id.exo_play_pause);check(play.requestFocus(),"Native play focus: shown="+play.isShown()+", enabled="+play.isEnabled()+", focusable="+play.isFocusable()+", touch="+play.isInTouchMode());return null;});probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);check(main(()->((View)field(activity,"seekBack")).hasFocus()),"D-pad Up must reach the ten-second toolbar");
             clickField("seekForward");check(Math.abs(main(()->player().getCurrentPosition())-22000)<300,"+10s position was "+main(()->player().getCurrentPosition()));
             clickField("seekBack");check(Math.abs(main(()->player().getCurrentPosition())-12000)<300,"-10s position was "+main(()->player().getCurrentPosition()));
             main(()->{player().seekTo(1000);return null;});clickField("seekBack");check(main(()->player().getCurrentPosition())==0,"Rewind must clamp at zero");
