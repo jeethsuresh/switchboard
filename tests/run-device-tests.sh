@@ -21,3 +21,12 @@ for task_runner in ca.jeeth.switchboard.test/ca.jeeth.switchboard.StreamingProbe
     fi
     rm -f "$task_log"
 done
+
+mkdir -p "$task_root/device-results"
+for task_image in playlist-drawer.png saved-playlists.png; do
+    "$task_adb" exec-out run-as ca.jeeth.switchboard cat "files/$task_image" > "$task_root/device-results/$task_image"
+done
+if [ "${SWITCHBOARD_PUBLIC_MEDIA:-false}" = true ]; then
+    "$task_root/gradlew" -p "$task_root" :app:assembleDebugAndroidTest -PprobeRunner=ca.jeeth.switchboard.LivePlaybackProbe --no-daemon
+    bash "$task_root/tests/run-public-media-tests.sh"
+fi

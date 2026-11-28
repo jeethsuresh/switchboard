@@ -76,6 +76,7 @@ public final class LivePlaybackProbe extends Instrumentation {
         if("resolve".equals(args.getString("mode"))){
             StreamResolver.Result resolved=StreamResolver.resolve(getTargetContext(),new JSONObject().put("url",url),"live-probe-resolve");
             JSONObject summary=new JSONObject();for(String k:new String[]{"id","extractor_key","is_live","live_status","duration","vcodec","acodec","height","protocol","_resolver","_resolveMs","_cacheHit"})if(resolved.info.has(k))summary.put(k,resolved.info.get(k));
+            if("true".equals(args.getString("requireNative")))check(resolved.info.optString("_resolver").startsWith("native"),"Native public-player resolution fell back");
             summary.put("sponsorRanges",resolved.segments.size()).put("sponsorAvailable",resolved.sponsorAvailable);result.putString("resolved",summary.toString());
             JSONArray selected=resolved.info.optJSONArray("requested_formats");if(selected!=null){JSONArray formats=new JSONArray();for(int i=0;i<selected.length();i++){JSONObject source=selected.getJSONObject(i),f=new JSONObject();for(String k:new String[]{"format_id","filesize","protocol","ext","vcodec","acodec","downloader_options"})if(source.has(k))f.put(k,source.get(k));formats.put(f);}result.putString("formats",formats.toString());}
         }else{
@@ -111,6 +112,7 @@ public final class LivePlaybackProbe extends Instrumentation {
                 do{Thread.sleep(200);on=snapshot();}while(on.getDouble("positionSeconds")<end-.5&&SystemClock.uptimeMillis()<until);
                 check(on.getDouble("positionSeconds")>=end-.5,"Enabled SponsorBlock did not skip to segment end");result.putString("sponsorOn",on.toString());
             }
+            if("true".equals(args.getString("requireNative")))check(last.optString("resolver").startsWith("native"),"Playback required full extractor fallback");
             result.putString("playback","Native audio/video decoded and position advanced");control(token,"stop",0);
         }
         finish(Activity.RESULT_OK,result);

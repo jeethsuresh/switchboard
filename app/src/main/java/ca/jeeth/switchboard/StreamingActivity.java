@@ -44,7 +44,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     private String processId="";
     private int generation;
     private boolean active;
-    private volatile String state="waiting",error="";
+    private volatile String state="waiting",error="",resolutionMethod="";
     private volatile long position;
     private volatile String currentTitle="",currentUrl="",currentSender="",currentSenderId="";
     private volatile long duration;
@@ -147,13 +147,13 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         case "next":nextVideo(true);break;
         case "queue-added":if(state.equals("waiting")||state.equals("ended"))nextVideo(false);break;
     }}catch(Exception e){failed("Could not play that source. Try another video URL.");}});}
-    @Override public JSONObject status(){try{return new JSONObject().put("state",state).put("error",error).put("positionSeconds",position/1000.0).put("title",currentTitle).put("url",currentUrl).put("senderName",currentSender).put("senderId",currentSenderId).put("durationSeconds",Math.max(0,duration)/1000.0).put("seekable",seekable).put("live",live).put("startupMs",firstFrameMs);}catch(JSONException e){throw new IllegalStateException(e);}}
+    @Override public JSONObject status(){try{return new JSONObject().put("state",state).put("error",error).put("positionSeconds",position/1000.0).put("title",currentTitle).put("url",currentUrl).put("senderName",currentSender).put("senderId",currentSenderId).put("durationSeconds",Math.max(0,duration)/1000.0).put("seekable",seekable).put("live",live).put("startupMs",firstFrameMs).put("resolver",resolutionMethod);}catch(JSONException e){throw new IllegalStateException(e);}}
     private void nextVideo(boolean stopIfEmpty){JSONObject next=server.takeNext();if(next!=null)play(next);else if(stopIfEmpty)stopVideo();}
     private void cancelResolve(){generation++;if(resolving!=null)resolving.cancel(true);if(!processId.isEmpty())YoutubeDL.getInstance().destroyProcessById(processId);processId="";}
     private void play(JSONObject request){
-        cancelResolve();releasePlayer();currentUrl=request.optString("url");currentTitle=request.optString("title","");currentSender=request.optString("senderName","TV");currentSenderId=request.optString("senderId","tv");currentSponsors=request.optBoolean("sponsorBlock",true);if(!request.optBoolean("_fullExtractor"))openingStarted=SystemClock.elapsedRealtime();firstFrameMs=0;waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
+        cancelResolve();releasePlayer();currentUrl=request.optString("url");currentTitle=request.optString("title","");currentSender=request.optString("senderName","TV");currentSenderId=request.optString("senderId","tv");currentSponsors=request.optBoolean("sponsorBlock",true);if(!request.optBoolean("_fullExtractor"))openingStarted=SystemClock.elapsedRealtime();firstFrameMs=0;resolutionMethod="";waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
         resolving=resolver.submit(()->{try{StreamResolver.Result result=StreamResolver.resolve(getApplicationContext(),request,job);main.post(()->{if(!active||generation!=version)return;
-            currentTitle=result.info.optString("title",currentTitle);nowPlaying.setText("From "+currentSender+" · "+currentTitle);segments=result.segments;player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();final ExoPlayer current=player;playerView.setPlayer(player);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);playerView.requestFocus();
+            resolutionMethod=result.info.optString("_resolver","direct");currentTitle=result.info.optString("title",currentTitle);nowPlaying.setText("From "+currentSender+" · "+currentTitle);segments=result.segments;player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();final ExoPlayer current=player;playerView.setPlayer(player);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);playerView.requestFocus();
             panelSize();playerView.showController();
             player.addListener(new Player.Listener(){
                 private boolean ended;

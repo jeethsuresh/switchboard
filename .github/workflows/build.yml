@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      public_media:
+        description: Test public YouTube/Twitch media on the emulator (external services)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -44,6 +49,8 @@ jobs:
       - name: Enable emulator acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SWITCHBOARD_PUBLIC_MEDIA: 'true'
         with:
           api-level: 35
           profile: pixel_2
@@ -51,6 +58,11 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: bash tests/run-device-tests.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: switchboard-device-checks
+          path: device-results/
   desktop:
     strategy:
       matrix:
