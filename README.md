@@ -1,6 +1,6 @@
 # Switchboard TV 0.5.0
 
-Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). The launcher and 0.4.2 streaming baseline were tested on the owner's Android 12 / API 31 TV. Version 0.5.0 has emulator validation; its TV update is pending because the device is offline. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
+Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Version 0.5.0 is installed and validated on the owner's Android 12 / API 31 TV. See [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md) for physical playback, controls and startup measurements. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
 
 ## Streaming and sender apps
 

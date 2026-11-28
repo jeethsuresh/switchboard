@@ -13,13 +13,24 @@ failure. Lobby warmup/update no longer blocks video lookup. Short-lived resolved
 metadata stays in RAM, with next-queue prefetch. The finite Googlevideo range fix
 from the physically validated 0.4.2 build remains in place.
 
-The physical TV became unreachable over ADB during this update. Do not infer that
-0.5.0 is installed: the last verified installed production version is 0.4.2. A
-matching-original-key 0.5.0 APK is prepared outside the repository. Do not wake the
-TV while the owner sleeps. When reachable, install in place, run opt-in muted
-interface/public playback checks, remove the temporary test APK and restore the
-exact accessibility list/bound guard. Never run run-device-tests.sh on the TV.
-The older notes below are historical and keep the signing/privacy/ADB rules.
+Version 0.5.0 has now been installed in place with the TV's original matching key.
+Physical tests covered ten-second controls, Home and drawer playlist management,
+shared participant/sender tags, queue completion/Next/Stop, YouTube 4K/live, Twitch
+live/VOD and the real SponsorBlock toggle. The owner confirmed clear audible
+speech after the initial deliberately muted checks. See PLAYBACK_VALIDATION.md.
+
+Twitch live initially waited about 33 seconds on a marked-ad-only playlist.
+Prefer its public embed live profile; the same TV then started in 4.3 seconds
+and replayed in 1.1 seconds with zero rebuffers. VOD uses the site profile.
+Marked-ad filtering and full-extractor fallback remain; service-side changes can
+still affect playback. The corrected build remains the unreleased 0.5.0/code 8.
+
+For future device tests, use LivePlaybackProbe with explicit external-media opt-in.
+It defaults to muted playback; use muted=false only for an intended audible check.
+Remove the test APK afterward, restore the complete accessibility service list and
+original enabled guard state, and verify Bound services. Never run the emulator
+setup scripts on the TV. Preserve launcher settings, signing identity, private
+backups and connection details. The older notes below are historical.
 
 ---
 

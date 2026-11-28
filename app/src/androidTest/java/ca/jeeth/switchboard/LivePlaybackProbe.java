@@ -23,8 +23,9 @@ public final class LivePlaybackProbe extends Instrumentation {
     private StreamingActivity activity;
     private String probeClientId;
     private Handler muteHandler;
-    private final Runnable mute = new Runnable(){public void run(){if(activity!=null){try{ExoPlayer p=(ExoPlayer)field(activity,"player");if(p!=null)p.setVolume(0);activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}catch(Exception ignored){}}if(muteHandler!=null)muteHandler.postDelayed(this,10);}};
-    @Override public void onCreate(Bundle arguments){args=arguments;super.onCreate(arguments);start();}
+    private boolean muted=true;
+    private final Runnable mute = new Runnable(){public void run(){if(activity!=null){try{ExoPlayer p=(ExoPlayer)field(activity,"player");if(p!=null)p.setVolume(muted?0:1);activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);}catch(Exception ignored){}}if(muteHandler!=null)muteHandler.postDelayed(this,10);}};
+    @Override public void onCreate(Bundle arguments){args=arguments;muted=!"false".equals(arguments.getString("muted","true"));super.onCreate(arguments);start();}
     private Object field(Object target,String name)throws Exception{Field f=target.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(target);}
     private void check(boolean value,String why){if(!value)throw new AssertionError(why);}
     private JSONObject post(String path,JSONObject body,String token)throws Exception{
@@ -101,6 +102,16 @@ public final class LivePlaybackProbe extends Instrumentation {
                 check(on.getDouble("positionSeconds")>=end-.5,"Enabled SponsorBlock did not skip to segment end");result.putString("sponsorOn",on.toString());
             }
             if("true".equals(args.getString("requireNative")))check(last.optString("resolver").startsWith("native"),"Playback required full extractor fallback");
+            if("true".equals(args.getString("repeat"))){
+                AtomicReference<ExoPlayer> prior=new AtomicReference<>();runOnMainSync(()->{try{prior.set((ExoPlayer)field(activity,"player"));}catch(Exception e){throw new RuntimeException(e);}});
+                post("play",new JSONObject().put("requestId",UUID.randomUUID().toString()).put("url",url).put("sponsorBlock",true),token);
+                long until=SystemClock.uptimeMillis()+60000;JSONObject replay=null;boolean fresh=false;
+                do{Thread.sleep(200);AtomicReference<Boolean> replaced=new AtomicReference<>(false);runOnMainSync(()->{try{replaced.set(field(activity,"player")!=null&&field(activity,"player")!=prior.get());}catch(Exception e){throw new RuntimeException(e);}});replay=snapshot();fresh=replaced.get()&&replay.optLong("startupMs")>0&&replay.optInt("videoFrames")>0&&replay.optInt("audioBuffers")>0&&replay.optString("state").equals("playing")&&replay.optDouble("positionSeconds")>1;
+                    if(replay.optString("state").equals("error"))break;
+                }while(!fresh&&SystemClock.uptimeMillis()<until);
+                check(fresh,"Repeated source did not render new audio/video: "+replay);result.putString("repeat",replay.toString());
+                if("true".equals(args.getString("requireNative")))check(replay.optString("resolver").startsWith("native"),"Repeated playback required full extractor fallback");
+            }
             result.putString("playback","Native audio/video decoded and position advanced");control(token,"stop",0);
         }
         finish(Activity.RESULT_OK,result);

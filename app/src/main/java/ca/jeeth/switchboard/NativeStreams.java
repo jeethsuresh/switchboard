@@ -72,7 +72,9 @@ final class NativeStreams {
         List<String> path=uri.getPathSegments();boolean vod=path.size()==2&&path.get(0).equals("videos")&&path.get(1).matches("[0-9]{1,20}");
         if(!vod&&(path.size()!=1||!path.get(0).matches("[a-zA-Z0-9_]{1,25}")))throw new IOException("Use full Twitch extractor");String id=vod?path.get(1):path.get(0).toLowerCase(Locale.ROOT);
         String method=vod?"videoPlaybackAccessToken":"streamPlaybackAccessToken",parameter=vod?"id":"channelName";
-        String query="{ "+method+"("+parameter+":\""+id+"\",params:{platform:\"web\",playerBackend:\"mediaplayer\",playerType:\"site\"}) {value signature} }";
+        // Prefer the public embed live profile; retain marked-ad filtering and full-extractor fallback.
+        String profile=vod?"site":"embed";
+        String query="{ "+method+"("+parameter+":\""+id+"\",params:{platform:\"web\",playerBackend:\"mediaplayer\",playerType:\""+profile+"\"}) {value signature} }";
         Map<String,String> headers=new HashMap<>();headers.put("Client-ID",TWITCH_CLIENT);
         JSONObject response=new JSONObject(request("https://gql.twitch.tv/gql","POST",new JSONObject().put("query",query),headers,false).body);JSONObject token=response.getJSONObject("data").getJSONObject(method);
         String manifest="https://usher.ttvnw.net/"+(vod?"vod/":"api/channel/hls/")+id+".m3u8?allow_source=true&allow_audio_only=true&platform=web&player=twitchweb&supported_codecs=h264,h265&playlist_include_framerate=true&sig="+URLEncoder.encode(token.getString("signature"),"UTF-8")+"&token="+URLEncoder.encode(token.getString("value"),"UTF-8");

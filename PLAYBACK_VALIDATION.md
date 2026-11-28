@@ -1,84 +1,102 @@
 # Playback validation — 2026-11-28
 
-## Physically validated baseline: 0.4.2
+## Installed 0.5.0 on the physical TV
 
-Tests ran on the owner's TCL Android 12/API 31 TV, using its native Media3 player and hardware decoders. No emulator result is substituted for these observations. The temporary probe required explicit external-media opt-in and checked actual rendered video frames, decoded audio buffers, live timelines and advancing position.
+Switchboard 0.5.0 (versionCode 8) was updated in place on the owner's TCL Android
+12/API 31 TV using its original matching certificate. Native Media3 playback
+rendered real video frames and decoded audio buffers. All six remote mappings,
+other launcher settings, the TV UUID and existing sender credentials were
+preserved. A pre-existing sender token successfully authenticated after migration.
+The temporary test APK and test participants were removed; the remote guard is
+bound with the complete original service list. Streaming was left waiting for a
+sender. Power, CEC and global audio volume were not changed.
 
-## Real services
+## Playback and startup
 
-| Case | Public test source | Observed playback |
-| --- | --- | --- |
-| YouTube VOD | [Veritasium: Collatz Conjecture](https://www.youtube.com/watch?v=094y1Z2wpJg) | 3840×2160, native audio/video |
-| YouTube Live | [Lofi Girl's current broadcast](https://www.youtube.com/@LofiGirl/live) | 1920×1080, live timeline, native audio/video |
-| Twitch Live | [Lofi Girl](https://www.twitch.tv/lofigirl) | 1920×1080, live timeline, native audio/video |
-| Twitch VOD | [NASA: U.S. Spacewalk 101](https://www.twitch.tv/videos/2920156347) | 1280×720, seekable VOD, native audio/video |
+Times measure the TV play handler to its first rendered video frame. Repeats were
+issued in the same receiver session; network and service conditions can change.
+No full extractor fallback was needed for these tests.
 
-All four service paths passed on 0.4.1. An old YouTube livestream ID was correctly rejected as an unavailable recording; the channel `/live` destination resolved the current broadcast. Twitch had an initial buffering period before content frames became available. These are dated observations of the public sources, rather than a guarantee that a broadcast/recording will remain available.
+| Case | Decoded video | First frame | Repeat | Rebuffers during observation |
+| --- | --- | --- | --- | --- |
+| [YouTube VOD](https://www.youtube.com/watch?v=094y1Z2wpJg) | 3840×2160 | 3.084s | 1.194s | 0 in 60s |
+| [YouTube Live](https://www.youtube.com/@LofiGirl/live) | 1920×1080 | 3.506s | 0.863s | 0 in 15s |
+| [Twitch Live](https://www.twitch.tv/lofigirl) | 1920×1080 | 4.343s | 1.114s | 0 in 30s |
+| [Twitch VOD](https://www.twitch.tv/videos/2920156347) | 1280×720 | 3.588s | 1.311s | 0 in 15s |
 
-## Four-second YouTube hitch
+The final 4K YouTube run reached 61.900s with
+1,489 rendered frames, 3,132 decoded audio buffers,
+zero drops and zero rebuffers. This retains the finite-range fix for the original
+four-second stall. The older yt-dlp VisionOS benchmark on this TV took 15,396ms
+for metadata extraction alone; the new first-frame figures include player setup.
 
-The initial implementation reproducibly starved at about 4.64 seconds with only 4.713 seconds buffered. The decoder had rendered 114 4K frames with zero drops. Progressive YouTube tracks were being opened as unbounded HTTP requests, ignoring the extractor's finite-chunk hint. Version 0.4.2 fetches bounded CDN byte ranges while exposing the complete remaining file length to the extractor and preserving seek offsets. Only progressive Googlevideo media with a known size takes this path; HLS and unrelated servers retain their normal transport.
+## Twitch startup correction
 
-On the same 4K video, the corrected build buffered 55.6 seconds immediately and reached 62.121 seconds with 1,497 rendered video frames, 3,149 decoded audio buffers, zero dropped frames and **zero rebuffering events after playback started**. This test kept the original 4K selection. It did not hide the hitch by lowering resolution or skipping the first seconds.
+The first 0.5.0 live test took 32,929ms to render and buffered once. A fresh public
+site-profile playlist contained three Amazon-marked segments and one stitched-ad
+date range. Its public embed counterpart had 15 segments and no such markers.
+Live resolution now prefers that public embed profile; VOD retains the site
+profile. On the same TV/channel, first frame fell to 4,343ms and the repeat to
+1,114ms, with zero rebuffers during the 30-second observation. The corrected
+candidate remains the unreleased 0.5.0/code 8 and is the installed/delivered APK.
 
-## SponsorBlock on the real video
+Explicitly marked Twitch ads still become HLS gaps, and the maintained extractor
+remains a fallback. This observation does not guarantee seamless removal of every
+future ad break or unmarked creator promotion.
 
-The actual SponsorBlock service returned a sponsor segment at 1240.6686–1328.521 seconds, merged with an adjacent marked range. With the actual TV toggle off, playback stayed inside the sponsor (1250.927 seconds in the corrected build). Turning the toggle on jumped to 1328.493 seconds, the native media duration; the slight difference from the submitted endpoint is clamped correctly. The video decoded normally before the test. SponsorBlock is excluded for livestreams and only skips submitted segments.
+## SponsorBlock and audible sound
 
-## Shared queue and request regression
+The actual SponsorBlock service supplied one merged range for the Veritasium VOD.
+With skipping off, the actual native player stayed inside the sponsor at
+1248.240s. Turning skipping on sought to 1328.493s,
+clamped to the native duration. Live broadcasts correctly had no VOD sponsor
+ranges. Submitted ranges cannot identify every sponsorship.
 
-The TV fixture probe passed real native decoding, automatic completion into the reordered next item, manual Next, preserving pending videos on Stop, and no playback replay when editing the stopped queue. A finite-range HTTP fixture rejected open-ended requests and verified exact bytes across chunk boundaries, non-aligned seeks, exact EOF, requested lengths and close behavior. Browser tests used two separately paired contexts to add/reorder/remove/play/clear the same queue, reload without replaying a command, render names as text, and fit the visible queue on a 320px-wide screen. JVM tests covered saved order/options, bounded storage, stale-edit conflicts and real authenticated HTTP idempotency.
+Initial probes intentionally muted only the ExoPlayer instance. The owner then
+confirmed clear audible speech during an explicitly unmuted YouTube check at the
+existing TV volume. Subsequent public playback checks enabled player sound. All
+four service tests also verified actual decoded audio; no microphone recording or
+global volume adjustment was used.
 
-## Mechanism and limits
+## Controls, playlists and participants
 
-The sender sends an original URL to the TV; it does not mirror the sender's screen or transcode a complete video. In the tested 0.4.2 baseline, yt-dlp plus its bundled QuickJS runtime resolved fresh media URLs. Version 0.5.0 adds anonymous public-player fast paths and retains that fallback; its separate validation boundary is recorded below. Media3 merges separate YouTube audio/video sources and uses Android's decoders. YouTube's advertising player is never loaded. SponsorBlock uses the four-character SHA-256 prefix API and checks the video ID locally; a 250ms player tick seeks past valid ranges.
+The physical TV passed the actual −10s/+10s buttons (12→22→12 seconds), zero/end
+clamps and OS D-pad focus. The playlist drawer retained the same player and
+advancing playback; Back closed it and restored button focus. Editing a paused
+video's list preserved pause. Native create/reorder/rename/delete/cancel dialogs,
+adding the current URL, persistence across reopening, the Home Playlists entry,
+and playing a saved item without losing drawer focus all passed.
 
-Twitch resolves into native HLS. Explicitly marked Twitch ad segments are converted to HLS gaps while preserving sequence/timestamps. When the server provides no replacement content, playback can wait; this testing does not establish universal seamless Twitch ad removal. Arbitrary sites can use the generic extractor, direct HTTP media, or media URLs detected by the optional native sender's browser. SWF applications, DRM and browser-local blob buffers are not native network video sources. See [STREAMING.md](STREAMING.md) for details.
+The queue fixture decoded real media and verified reordered automatic completion,
+manual Next, retaining pending videos on Stop and no replay from stopped edits.
+Two separate HTTP participants joined the actual TV without PINs, appeared by
+name, received canonical sender tags despite forged request fields, renamed,
+shared/reordered/renamed/removed/deleted a saved list, and left. These edits did
+not replace the playing video. Only their own fixtures were removed. Actual TV
+web assets matched the bundled source and expose the name-based sender page.
 
-## Version 0.5.0 boundary
+## Other regression and historical evidence
 
-The new UI/joining changes build with Android lint and JVM regressions passing.
-Two separate browser contexts exercised named joining/renaming/leaving, canonical
-sender tags, shared queue and saved playlist create/rename/delete/add/reorder/play/
-append, reload without replaying commands, ten-second control requests and a
-320-pixel layout. The packaged Linux sender passed actual Electron named joining,
-original-URL send, playback controls, HTML5 detection, scoped-cookie forwarding and
-remote-page isolation. Both unsigned macOS architectures are packaged; native
-macOS smoke validation runs in CI.
+JVM protocol, QR and launcher regressions, Android build/lint, two-browser flows,
+real Android sender edge gestures and packaged Linux/native macOS smoke tests are
+covered separately by CI. The scripts that configure an emulator refuse physical
+hardware. Use opt-in LivePlaybackProbe for TV work, then remove it and verify the
+original accessibility guard as described in HANDOFF.md.
 
-The TV became unreachable over ADB before this update could be installed. Its last
-verified installed production build remains 0.4.2. The 0.5.0 public-player fast
-paths and startup changes therefore must not be reported as measured physical-TV
-startup improvements until retested there. The prior 4K range/SponsorBlock/live
-results above describe the actual earlier TV tests. The original-key-signed 0.5.0
-APK is ready for an in-place update; no power, CEC or global volume settings were
-changed to regain access.
+The original 0.4.2 YouTube failure starved at 4.64s with only 4.713s buffered,
+114 rendered 4K frames and zero drops. Bounded Googlevideo requests fixed that
+while preserving full file length and seek offsets. Its 62.121s validation had
+1,497 rendered frames and zero rebuffers; the final 0.5.0 run above rechecks this.
 
+Before the TV returned, a cloud emulator's YouTube VOD request returned
+LOGIN_REQUIRED and its live page supplied no video ID; those were not counted as
+playback passes. The physical 0.5.0 observations above supersede that installation
+boundary. A separate home-network transport experiment resolved YouTube in 755ms,
+decoded bounded 4K VP9/Opus samples, and fetched a live HLS manifest in 1,073ms.
+Those host experiments are not used as TV startup measurements.
 
-Android 15 emulator checks passed the actual TV seek buttons and clamps, D-pad
-focus, continuous playback behind the playlist drawer, native create/reorder/
-rename/delete/cancel dialogs, and the Home playlist entry. The separate sender
-probe passed real OS left Back/right Forward gestures, hardware Back, cancellation,
-branch changes, modal/IME precedence and TV history isolation. Synthetic UI
-screenshots were reviewed. These are emulator observations, not physical-TV tests.
-
-In the opt-in public service run, native Twitch live and VOD decoded actual audio
-and video through the new public-token/HLS path. VOD first frame was 3,536ms with
-zero observed rebuffers; live first frame was 35,900ms with one rebuffer. A short
-metadata lookup does not guarantee immediate live content. YouTube did not open
-on that cloud runner: the public player returned `LOGIN_REQUIRED` for VOD, and the
-channel live page supplied no resolvable broadcast ID. The source was not counted
-as a decoder failure. A separate metadata request also hit a transient Twitch DNS
-failure, while subsequent Twitch VOD playback succeeded. The cloud result is not counted as a YouTube playback pass.
-
-A separate home-network HTTP experiment checked the new anonymous YouTube client
-context and the original 4K quality: metadata returned in 755ms; bounded Googlevideo
-requests returned HTTP 206 for VP9 itag 313 (2160p) and Opus itag 251, and short
-samples of both tracks decoded successfully with ffmpeg. No cookies or signed URLs
-were logged or retained in the report, and the temporary media samples were deleted.
-This validates transport availability on that network, not Android/TV first-frame
-timing or a complete 0.5.0 SponsorBlock playback test.
-
-The home-network channel `/live` page also supplied its current canonical video
-ID, and the same anonymous client returned a live HLS manifest successfully (seven
-variants, HTTP 200, 1,073ms for metadata plus the manifest).
+The sender supplies original URLs; the TV resolves fresh media addresses and uses
+native codecs. YouTube's advertising player is not executed. SWF applications,
+DRM and blob-only sources remain unsupported; see STREAMING.md for mechanisms
+and limits. Private TV screenshots, credentials and preferences stay outside the
+repository and source archive.
