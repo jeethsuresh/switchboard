@@ -1,3 +1,28 @@
+# Streaming party update — 2026-11-28
+
+Current source is 0.5.0 (versionCode 8); native sender apps are 0.2.0. Streaming
+supports PIN-free named participants, canonical sender tags, persistent named
+playlists, a Home Playlists entry, an in-player playlist drawer and explicit ten-
+second seek controls. Home Down now reaches Playlists, then Settings. Opening and
+editing the drawer preserves the actual player and play/pause state. See
+STREAMING.md for limits, joining and source resolution.
+
+Public YouTube/Twitch first use small native public-player metadata requests;
+yt-dlp/QuickJS remains the fallback and gets one retry after fast-path playback
+failure. Lobby warmup/update no longer blocks video lookup. Short-lived resolved
+metadata stays in RAM, with next-queue prefetch. The finite Googlevideo range fix
+from the physically validated 0.4.2 build remains in place.
+
+The physical TV became unreachable over ADB during this update. Do not infer that
+0.5.0 is installed: the last verified installed production version is 0.4.2. A
+matching-original-key 0.5.0 APK is prepared outside the repository. Do not wake the
+TV while the owner sleeps. When reachable, install in place, run opt-in muted
+interface/public playback checks, remove the temporary test APK and restore the
+exact accessibility list/bound guard. Never run run-device-tests.sh on the TV.
+The older notes below are historical and keep the signing/privacy/ADB rules.
+
+---
+
 # Continue Watching and thumbnails — 2026-10-28
 
 Current installed launcher: 0.3.1 (versionCode 4). The owner requested a horizontal Continue Watching row ABOVE the recently used app: center → Up once Recent app → Up twice Continue Watching; Left/Right browse, Down returns to Recent app. The 4×4 app grid and HDMI rail remain. The same row is available in the hold-Home overlay. The owner then requested thumbnails, now included.

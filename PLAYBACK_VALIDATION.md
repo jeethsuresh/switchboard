@@ -1,4 +1,6 @@
-# Physical TV playback validation — 2026-11-28
+# Playback validation — 2026-11-28
+
+## Physically validated baseline: 0.4.2
 
 Tests ran on the owner's TCL Android 12/API 31 TV, using its native Media3 player and hardware decoders. No emulator result is substituted for these observations. The temporary probe required explicit external-media opt-in and checked actual rendered video frames, decoded audio buffers, live timelines and advancing position.
 
@@ -29,6 +31,25 @@ The TV fixture probe passed real native decoding, automatic completion into the 
 
 ## Mechanism and limits
 
-The sender sends an original URL to the TV; it does not mirror the sender's screen or transcode a complete video. On the TV, yt-dlp plus its bundled QuickJS runtime resolve fresh media URLs. Media3 merges separate YouTube audio/video sources and uses Android's decoders. YouTube's advertising player is never loaded. SponsorBlock uses the four-character SHA-256 prefix API and checks the video ID locally; a 250ms player tick seeks past valid ranges.
+The sender sends an original URL to the TV; it does not mirror the sender's screen or transcode a complete video. In the tested 0.4.2 baseline, yt-dlp plus its bundled QuickJS runtime resolved fresh media URLs. Version 0.5.0 adds anonymous public-player fast paths and retains that fallback; its separate validation boundary is recorded below. Media3 merges separate YouTube audio/video sources and uses Android's decoders. YouTube's advertising player is never loaded. SponsorBlock uses the four-character SHA-256 prefix API and checks the video ID locally; a 250ms player tick seeks past valid ranges.
 
 Twitch resolves into native HLS. Explicitly marked Twitch ad segments are converted to HLS gaps while preserving sequence/timestamps. When the server provides no replacement content, playback can wait; this testing does not establish universal seamless Twitch ad removal. Arbitrary sites can use the generic extractor, direct HTTP media, or media URLs detected by the optional native sender's browser. SWF applications, DRM and browser-local blob buffers are not native network video sources. See [STREAMING.md](STREAMING.md) for details.
+
+## Version 0.5.0 boundary
+
+The new UI/joining changes build with Android lint and JVM regressions passing.
+Two separate browser contexts exercised named joining/renaming/leaving, canonical
+sender tags, shared queue and saved playlist create/rename/delete/add/reorder/play/
+append, reload without replaying commands, ten-second control requests and a
+320-pixel layout. The packaged Linux sender passed actual Electron named joining,
+original-URL send, playback controls, HTML5 detection, scoped-cookie forwarding and
+remote-page isolation. Both unsigned macOS architectures are packaged; native
+macOS smoke validation runs in CI.
+
+The TV became unreachable over ADB before this update could be installed. Its last
+verified installed production build remains 0.4.2. The 0.5.0 public-player fast
+paths and startup changes therefore must not be reported as measured physical-TV
+startup improvements until retested there. The prior 4K range/SponsorBlock/live
+results above describe the actual earlier TV tests. The original-key-signed 0.5.0
+APK is ready for an in-place update; no power, CEC or global volume settings were
+changed to regain access.
