@@ -16,3 +16,5 @@ tasks.register('webSenderTestClasspath') {
     outputs.file(webTestClasspathFile)
     doLast { webTestClasspathFile.text = webTestClasspath.asPath }
 }
+
+test { testLogging { events 'failed'; exceptionFormat 'full' } }

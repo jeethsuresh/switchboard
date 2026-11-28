@@ -50,7 +50,11 @@ public class ProtocolTest {
         String unsafe=new JSONObject().put("url","https://example.com/v.mp4").put("requestId","header").put("headers",new JSONObject().put("Host","localhost")).toString();
         assertEquals(400,call("/v1/play",unsafe,token,null).statusCode());
         assertEquals(400,call("/v1/control","{\"command\":\"delete\",\"requestId\":\"bad\"}",token,null).statusCode());
-        assertEquals(400,call("/v1/play","x".repeat(17000),token,null).statusCode());assertEquals(0,accepted.get());
+        // A size rejection may close while the HTTP client is still writing its body.
+        try {assertEquals(400,call("/v1/play","x".repeat(17000),token,null).statusCode());}
+        catch(IOException earlyDisconnect) { /* Closing an oversized request is also a rejection. */ }
+        assertEquals(200,call("/v1/status",null,token,null).statusCode());
+        assertEquals(0,accepted.get());
     }
     @Test public void limitsPinGuessing() throws Exception {
         for(int i=0;i<5;i++)assertEquals(403,call("/v1/pair","{\"pin\":\"wrong\",\"clientId\":\"test-client\"}",null,null).statusCode());
