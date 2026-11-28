@@ -53,3 +53,32 @@ startup improvements until retested there. The prior 4K range/SponsorBlock/live
 results above describe the actual earlier TV tests. The original-key-signed 0.5.0
 APK is ready for an in-place update; no power, CEC or global volume settings were
 changed to regain access.
+
+
+Android 15 emulator checks passed the actual TV seek buttons and clamps, D-pad
+focus, continuous playback behind the playlist drawer, native create/reorder/
+rename/delete/cancel dialogs, and the Home playlist entry. The separate sender
+probe passed real OS left Back/right Forward gestures, hardware Back, cancellation,
+branch changes, modal/IME precedence and TV history isolation. Synthetic UI
+screenshots were reviewed. These are emulator observations, not physical-TV tests.
+
+In the opt-in public service run, native Twitch live and VOD decoded actual audio
+and video through the new public-token/HLS path. VOD first frame was 3,536ms with
+zero observed rebuffers; live first frame was 35,900ms with one rebuffer. A short
+metadata lookup does not guarantee immediate live content. YouTube did not open
+on that cloud runner: the public player returned `LOGIN_REQUIRED` for VOD, and the
+channel live page supplied no resolvable broadcast ID. The source was not counted
+as a decoder failure. A separate metadata request also hit a transient Twitch DNS
+failure, while subsequent Twitch VOD playback succeeded. The cloud result is not counted as a YouTube playback pass.
+
+A separate home-network HTTP experiment checked the new anonymous YouTube client
+context and the original 4K quality: metadata returned in 755ms; bounded Googlevideo
+requests returned HTTP 206 for VP9 itag 313 (2160p) and Opus itag 251, and short
+samples of both tracks decoded successfully with ffmpeg. No cookies or signed URLs
+were logged or retained in the report, and the temporary media samples were deleted.
+This validates transport availability on that network, not Android/TV first-frame
+timing or a complete 0.5.0 SponsorBlock playback test.
+
+The home-network channel `/live` page also supplied its current canonical video
+ID, and the same anonymous client returned a live HLS manifest successfully (seven
+variants, HTTP 200, 1,073ms for metadata plus the manifest).

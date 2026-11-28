@@ -69,7 +69,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         root=new FrameLayout(this);root.setBackgroundColor(DashboardView.BG);setContentView(root);
-        playerView=new PlayerView(this);root.addView(playerView,new FrameLayout.LayoutParams(-1,-1));playerView.setVisibility(View.GONE);
+        playerView=new PlayerView(this);playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING);root.addView(playerView,new FrameLayout.LayoutParams(-1,-1));playerView.setVisibility(View.GONE);
         waiting=new LinearLayout(this);waiting.setOrientation(LinearLayout.VERTICAL);waiting.setGravity(Gravity.CENTER);waiting.setPadding(dp(32),dp(12),dp(32),dp(12));root.addView(waiting,new FrameLayout.LayoutParams(-1,-1));
         label("STREAMING",28);label("Scan to send a video",22);
         LinearLayout connect=new LinearLayout(this);connect.setGravity(Gravity.CENTER);waiting.addView(connect,new LinearLayout.LayoutParams(-1,dp(216)));
@@ -96,12 +96,12 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         View nativePlay=playerView.findViewById(androidx.media3.ui.R.id.exo_play_pause);if(nativePlay!=null){nativePlay.setNextFocusUpId(seekBack.getId());for(int i=0;i<mediaActions.getChildCount();i++)mediaActions.getChildAt(i).setNextFocusDownId(nativePlay.getId());}
         manage.requestFocus();
     }
-    private Button mediaButton(String title,Runnable action){Button button=PlaylistPanel.styledButton(this,title);button.setId(View.generateViewId());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-1);p.setMargins(dp(4),0,dp(4),0);mediaActions.addView(button,p);button.setOnClickListener(v->{action.run();playerView.showController();});button.setOnFocusChangeListener((v,focused)->{if(focused)playerView.setControllerShowTimeoutMs(0);else main.post(()->{if(!mediaActions.hasFocus())playerView.setControllerShowTimeoutMs(5000);});});return button;}
+    private Button mediaButton(String title,Runnable action){Button button=PlaylistPanel.styledButton(this,title);button.setId(View.generateViewId());LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-1);p.setMargins(dp(4),0,dp(4),0);mediaActions.addView(button,p);button.setOnClickListener(v->{action.run();if(playlistPanel.getVisibility()!=View.VISIBLE)playerView.showController();});button.setOnFocusChangeListener((v,focused)->{if(focused)playerView.setControllerShowTimeoutMs(0);else main.post(()->{if(!mediaActions.hasFocus())playerView.setControllerShowTimeoutMs(5000);});});return button;}
     private void seekRelative(double seconds){if(player!=null&&player.isCurrentMediaItemSeekable()){long end=player.getDuration();long target=Math.max(0,player.getCurrentPosition()+(long)(seconds*1000));if(end>=0)target=Math.min(end,target);player.seekTo(target);}}
     private JSONObject currentVideo(){return new JsonBody().put("url",currentUrl).put("title",currentTitle).put("senderId",currentSenderId).put("senderName",currentSender).put("sponsorBlock",currentSponsors).put("state",state);}
     private void panelSize(){if(playlistPanel==null)return;FrameLayout.LayoutParams p=(FrameLayout.LayoutParams)playlistPanel.getLayoutParams();p.width=player==null?-1:Math.min(dp(480),getResources().getDisplayMetrics().widthPixels*3/5);playlistPanel.setLayoutParams(p);}
-    private void openPanel(String section){panelSize();playlistPanel.setVisibility(View.VISIBLE);mediaActions.setVisibility(View.GONE);nowPlaying.setVisibility(View.GONE);playlistPanel.open(section);}
-    private void closePanel(){playlistPanel.setVisibility(View.GONE);if(player!=null){playerView.showController();mediaActions.setVisibility(View.VISIBLE);nowPlaying.setVisibility(View.VISIBLE);playlistsButton.requestFocus();}else revoke.requestFocus();}
+    private void openPanel(String section){panelSize();playlistPanel.setVisibility(View.VISIBLE);playerView.setUseController(false);mediaActions.setVisibility(View.GONE);nowPlaying.setVisibility(View.GONE);playlistPanel.open(section);}
+    private void closePanel(){playlistPanel.setVisibility(View.GONE);playerView.setUseController(true);if(player!=null){playerView.showController();mediaActions.setVisibility(View.VISIBLE);nowPlaying.setVisibility(View.VISIBLE);playlistsButton.requestFocus();}else revoke.requestFocus();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);if(intent.getBooleanExtra("managePlaylists",false))openPanel("saved");}
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private TextView label(String text,int size){return label(waiting,text,size);}
@@ -154,7 +154,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         cancelResolve();releasePlayer();currentUrl=request.optString("url");currentTitle=request.optString("title","");currentSender=request.optString("senderName","TV");currentSenderId=request.optString("senderId","tv");currentSponsors=request.optBoolean("sponsorBlock",true);if(!request.optBoolean("_fullExtractor"))openingStarted=SystemClock.elapsedRealtime();firstFrameMs=0;resolutionMethod="";waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
         resolving=resolver.submit(()->{try{StreamResolver.Result result=StreamResolver.resolve(getApplicationContext(),request,job);main.post(()->{if(!active||generation!=version)return;
             resolutionMethod=result.info.optString("_resolver","direct");currentTitle=result.info.optString("title",currentTitle);nowPlaying.setText("From "+currentSender+" · "+currentTitle);segments=result.segments;player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();final ExoPlayer current=player;playerView.setPlayer(player);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);if(playlistPanel.getVisibility()!=View.VISIBLE)playerView.requestFocus();
-            panelSize();playerView.showController();
+            panelSize();if(playlistPanel.getVisibility()!=View.VISIBLE)playerView.showController();
             player.addListener(new Player.Listener(){
                 private boolean ended;
                 public void onRenderedFirstFrame(){if(player==current&&firstFrameMs==0)firstFrameMs=SystemClock.elapsedRealtime()-openingStarted;}

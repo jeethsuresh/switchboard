@@ -1,6 +1,6 @@
 # Switchboard Streaming and Send
 
-Open **Streaming** beneath HDMI 3 (Left from the center → Down twice). The TV waits for a sender; it does not open YouTube's website or mirror another screen. Back closes the playlist drawer first. Otherwise Back during playback stops the video and returns to the receiver. Back again exits. Home, switching to HDMI, and leaving Streaming stop the player and close its network listener.
+Open **Streaming** beneath HDMI 3 (Left from the center → Down twice). The TV waits for a sender; it does not embed YouTube's web player or mirror another screen. Back closes the playlist drawer first. Otherwise Back during playback stops the video and returns to the receiver. Back again exits. Home, switching to HDMI, and leaving Streaming stop the player and close its network listener.
 
 ## Connect once
 
@@ -126,3 +126,6 @@ Build `./gradlew :cast-protocol:webSenderTestClasspath`, install the existing de
 ### Opt-in real-media tests
 
 `LivePlaybackProbe` is separate from the emulator setup script. It requires `-e allowExternal true` and an explicitly selected public source URL. It does not alter navigation, animation, power or accessibility settings. Build with `-PprobeRunner=ca.jeeth.switchboard.LivePlaybackProbe`, sign the temporary test APK with the installed TV app's matching key, and use `am instrument -w -e allowExternal true -e url URL ca.jeeth.switchboard.test/ca.jeeth.switchboard.LivePlaybackProbe`. `observeMs` sets the playback observation period and `noRebuffer=true` fails on any buffering after playback starts. Playback probes mute their player without changing global volume. Optional `sponsorAt`/`sponsorEnd` test the actual TV toggle both off and on. `mode=interface`, `mode=queue` and `mode=range` use only local synthetic fixtures. Remove the test package and rebind the existing remote guard after testing; preserve the exact accessibility configuration as described in HANDOFF.md.
+
+
+The public service probe is optional: `SWITCHBOARD_PUBLIC_MEDIA=true bash tests/run-device-tests.sh` runs YouTube VOD/live and Twitch VOD/live after the synthetic checks. It requires an isolated emulator and rebuilds the opt-in probe. It checks real decoded frames/audio, first-frame time and the native resolver; YouTube VOD also exercises the SponsorBlock toggle. Both setup scripts refuse physical hardware. Service availability, bot challenges and datacenter IP restrictions can fail these checks independently of fixture regressions. Normal CI leaves this option off; the workflow also exposes a `public_media` dispatch input once available from the repository's default branch. Device logs and synthetic UI screenshots are uploaded as `switchboard-device-checks`.

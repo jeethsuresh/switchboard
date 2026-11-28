@@ -1,6 +1,6 @@
 # Switchboard TV 0.5.0
 
-Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Tested on the owner's Android 12 / API 31 TV. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
+Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). The launcher and 0.4.2 streaming baseline were tested on the owner's Android 12 / API 31 TV. Version 0.5.0 has emulator validation; its TV update is pending because the device is offline. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
 
 ## Streaming and sender apps
 
@@ -94,7 +94,7 @@ Optional helper build: `bridge/build-helper.sh`; start only when experimenting: 
 * Pure Java WatchEntry tests cover publication ordering, duplicates, browsable flags, completed/watchlist filtering, hidden/re-published items and progress bounds.
 * A read-only Android instrumentation probe found 17 usable items on the tested TCL and validated package-scoped resume links. It verified the actual native row's two-Up route, Left/Right browsing, scrolling to the end, and Down-to-recent off-screen. No playback or show titles were printed, and the screen remained asleep.
 * The 0.3.1 probe loaded artwork for all four visible entries and checked the decoded size bound. Actual TV screenshots verified thumbnail appearance, focus after two Up presses, Right to the next thumbnail and Down to Recent app. No show was opened.
-* TV UI dumps confirmed startup center focus; Left → HDMI 2, Up → Recent app, Right → Disney+ at the MRU grid head, Down → Settings.
+* Earlier TV UI dumps confirmed startup center focus; Left → HDMI 2, Up → Recent app, Right → Disney+ at the MRU grid head, Down → Settings. Version 0.5.0 adds Playlists before Settings; the new route is covered by navigation and native UI tests.
 * Owner verified the new quick-controls overlay opens over apps/HDMI and Back returns to the same screen.
 * Actual TV settings showed all six preserved branded mappings, their tap/hold editor, and 800 ms duration. Long-press tile customization and persistent hiding were verified.
 * Existing six branded mappings and hold duration are retained. Their original tap/hold/unavailable behavior was verified by the owner before this redesign; broader button delivery depends on the physical key and firmware.

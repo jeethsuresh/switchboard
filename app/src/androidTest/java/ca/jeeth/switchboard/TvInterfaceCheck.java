@@ -55,7 +55,7 @@ final class TvInterfaceCheck {
             main(()->{player().seekTo(1000);return null;});clickField("seekBack");check(main(()->player().getCurrentPosition())==0,"Rewind must clamp at zero");
             main(()->{player().seekTo(player().getDuration()-1000);return null;});clickField("seekForward");check(main(()->Math.abs(player().getCurrentPosition()-player().getDuration()))<100,"Forward must clamp at duration");
             main(()->{player().seekTo(12000);player().play();return null;});waitReady();ExoPlayer original=main(this::player);
-            clickField("playlistsButton");check(main(()->panel().getVisibility()==View.VISIBLE&&panel().hasFocus()),"Drawer must own focus");
+            clickField("playlistsButton");check(main(()->panel().getVisibility()==View.VISIBLE&&panel().hasFocus()&&!((androidx.media3.ui.PlayerView)field(activity,"playerView")).getUseController()),"Drawer must own focus");
             capture("playlist-drawer.png");long before=main(()->player().getCurrentPosition());Thread.sleep(700);check(main(()->player()==original&&player().isPlaying()&&player().getCurrentPosition()>before+300),"Drawer must preserve active playback and surface");
             main(()->{activity.onBackPressed();return null;});check(main(()->panel().getVisibility()==View.GONE&&player()==original&&((View)field(activity,"playlistsButton")).hasFocus()),"Back must close drawer and restore its button");
             main(()->{player().pause();return null;});clickField("playlistsButton");click("tab:saved");click("library:new");editDialog(name,true);
