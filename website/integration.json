@@ -1,0 +1,26 @@
+{
+  "name": "Switchboard TV",
+  "slug": "switchboard",
+  "repository": "https://github.com/jeethsuresh/switchboard",
+  "canonical": "https://jeethsuresh.github.io/switchboard/",
+  "reviewed_on": "2026-11-29",
+  "source_revision": "20ec05f201e1c67f6516913c7db056d76f8cd7a5",
+  "pcr_role": "none",
+  "provided_protocols": [],
+  "consumed_protocols": [],
+  "registry_api_version": null,
+  "interfaces": [
+    [
+      "Android TV Input Framework",
+      "Launch HDMI inputs and display supported CEC device names."
+    ],
+    [
+      "Android Watch Next",
+      "Read publisher-provided continuation metadata with the TV listings permission."
+    ],
+    [
+      "Android Accessibility key filtering",
+      "Optional remote mappings and Home behavior without retrieving screen contents."
+    ]
+  ]
+}
