@@ -1,0 +1,72 @@
+{
+  "name": "Switchboard TV",
+  "category": "TV & remote",
+  "headline": "Everything, a button away.",
+  "description": "A lightweight native Android TV home screen with HDMI shortcuts, a directional app grid and Continue Watching from the metadata your streaming apps publish.",
+  "platforms": [
+    "Android TV"
+  ],
+  "features": [
+    [
+      "A directional home",
+      "Reach HDMI inputs, the app grid, the recent app and settings from the center using your remote."
+    ],
+    [
+      "Continue Watching",
+      "Browse shared Android Watch Next entries with supplied artwork and resume links, where supported by the publishing app."
+    ],
+    [
+      "Quick controls",
+      "An optional remote guard can open a controls overlay above the current app or input. Back returns to the underlying screen."
+    ],
+    [
+      "Remote customization",
+      "Rename or hide shortcuts, choose grid ordering and configure supported remote buttons. Behavior depends on device firmware."
+    ]
+  ],
+  "connections": [
+    [
+      "Android TV Input Framework",
+      "Launch HDMI inputs and display supported CEC device names."
+    ],
+    [
+      "Android Watch Next",
+      "Read publisher-provided continuation metadata with the TV listings permission."
+    ],
+    [
+      "Android Accessibility key filtering",
+      "Optional remote mappings and Home behavior without retrieving screen contents."
+    ]
+  ],
+  "note": "Tested on the TCL 65Q651G-CA running Android 12. PiP and multiview remain parked experiments. Switchboard has no backend.",
+  "accent": "#e9cb91",
+  "evidence": [
+    "README.md"
+  ],
+  "slug": "switchboard",
+  "repository": "https://github.com/jeethsuresh/switchboard",
+  "canonical": "https://jeethsuresh.github.io/switchboard/",
+  "reviewed_on": "2026-11-29",
+  "source_revision": "20ec05f201e1c67f6516913c7db056d76f8cd7a5",
+  "store_listing": false,
+  "store_url": "https://apps.gravitas.cool",
+  "store_label": "Browse Bazaar",
+  "related": [
+    {
+      "repo": "appstore",
+      "name": "Bazaar"
+    },
+    {
+      "repo": "river",
+      "name": "River"
+    },
+    {
+      "repo": "office",
+      "name": "Office"
+    },
+    {
+      "repo": "spacetime",
+      "name": "Spacetime"
+    }
+  ]
+}
