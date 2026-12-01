@@ -27,7 +27,7 @@ public final class SenderProbe extends Instrumentation {
         for(int i=1;i<=12;i++){Thread.sleep(22);inject(down,SystemClock.uptimeMillis(),MotionEvent.ACTION_MOVE,start+(right?-1:1)*width*.42f*i/12,y);}
         inject(down,SystemClock.uptimeMillis(),cancel?MotionEvent.ACTION_CANCEL:MotionEvent.ACTION_UP,start+(right?-1:1)*width*.42f,y);Thread.sleep(700);waitForIdleSync();
     }
-    private void inject(long down,long time,int action,float x,float y){MotionEvent e=MotionEvent.obtain(down,time,action,x,y,0);e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);getUiAutomation().injectInputEvent(e,true);e.recycle();}
+    private void inject(long down,long time,int action,float x,float y){MotionEvent e=MotionEvent.obtain(down,time,action,x,y,0);e.setSource(android.view.InputDevice.SOURCE_TOUCHSCREEN);getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).injectInputEvent(e,true);e.recycle();}
     private boolean ime() {AtomicReference<Boolean> v=new AtomicReference<>(false);runOnMainSync(()->{WindowInsets in=activity.getWindow().getDecorView().getRootWindowInsets();v.set(in!=null&&in.isVisible(WindowInsets.Type.ime()));});return v.get();}
     private void openKeyboard()throws Exception{
         // Focus and the IME input connection settle asynchronously after restoring Home.
@@ -41,7 +41,7 @@ public final class SenderProbe extends Instrumentation {
     }
     @Override public void onStart(){new Thread(()->{Bundle result=new Bundle();NanoHTTPD fixture=null;try{
         check(Build.VERSION.SDK_INT>=34,"API 34+ required");
-        getUiAutomation().setRotation(UiAutomation.ROTATION_FREEZE_0);
+        getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).setRotation(UiAutomation.ROTATION_FREEZE_0);
         fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){return newFixedLengthResponse("<html><body>Navigation fixture</body></html>");}};fixture.start(1000,true);String base="http://127.0.0.1:"+fixture.getListeningPort();
         activity=(SenderActivity)startActivitySync(new Intent(getTargetContext(),SenderActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
         open(base+"/a");open(base+"/b");

@@ -48,6 +48,7 @@ public class ProtocolTest {
         String token=pair();
         for(String url:Arrays.asList("file:///etc/passwd","intent://host","javascript:alert(1)","https://user:pass@host/a"))
             assertEquals(400,call("/v1/play",new JSONObject().put("url",url).put("requestId","bad").toString(),token,null).statusCode());
+        assertEquals(400,call("/v1/play",new JSONObject().put("url","https://example.com/a.m3u8").put("pageUrl","file:///private").put("requestId","bad-page").toString(),token,null).statusCode());
         String unsafe=new JSONObject().put("url","https://example.com/v.mp4").put("requestId","header").put("headers",new JSONObject().put("Host","localhost")).toString();
         assertEquals(400,call("/v1/play",unsafe,token,null).statusCode());
         assertEquals(400,call("/v1/control","{\"command\":\"delete\",\"requestId\":\"bad\"}",token,null).statusCode());

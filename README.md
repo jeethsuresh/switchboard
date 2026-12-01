@@ -1,6 +1,6 @@
-# Switchboard TV 0.5.0
+# Switchboard TV 0.6.0
 
-Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Version 0.5.0 is installed and validated on the owner's Android 12 / API 31 TV. See [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md) for physical playback, controls and startup measurements. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
+Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Version 0.5.0 was installed and validated on the owner's Android 12 / API 31 TV. See [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md) for physical playback, controls and startup measurements. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Version 0.6.0 adds English-first audio, audio/CC selection and renewable stream extraction. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
 
 ## Streaming and sender apps
 
@@ -61,7 +61,7 @@ TCL keeps Google TV as preferred system Home on this firmware, even after set-ho
 
 ## Performance design
 
-* Native Java Views and fixed directional focus graph. Media3 initializes only inside Streaming; WebView is confined to the separate Android sender.
+* Native Java Views and fixed directional focus graph. Media3 initializes only inside Streaming; WebView runs only for generic JavaScript media extraction inside Streaming and in the separate Android sender.
 * The same Home view hierarchy is reused; app launches and returning Home do not rescan packages.
 * A process-wide background catalog discovers apps and decodes bounded 96×96 icons once. Package-change broadcasts invalidate app data; TV input callbacks refresh input data without reloading app icons.
 * No clock ticker, autoplay, remote media feed or periodic refresh loop. Only publisher-supplied show artwork is fetched and cached, off the UI thread. Recent ordering is applied on returning Home, so cards do not move while navigating.

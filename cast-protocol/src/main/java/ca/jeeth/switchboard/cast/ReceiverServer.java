@@ -173,6 +173,7 @@ public final class ReceiverServer extends NanoHTTPD {
             }
             if(path.equals("/v1/play")) {
                 body.put("url",MediaUrl.require(body.getString("url")));
+                if(body.has("pageUrl"))body.put("pageUrl",MediaUrl.require(body.getString("pageUrl")));
                 JSONObject headers=body.optJSONObject("headers");
                 if(headers!=null) { if(headers.length()>4)throw new IllegalArgumentException();
                     Iterator<String> keys=headers.keys();while(keys.hasNext()) { String k=keys.next();String v=headers.getString(k);

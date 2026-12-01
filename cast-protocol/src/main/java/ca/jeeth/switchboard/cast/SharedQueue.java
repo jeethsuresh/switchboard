@@ -23,7 +23,7 @@ public final class SharedQueue {
     static JSONObject entry(String id,JSONObject request){
         String title=request.optString("title","").trim();if(title.length()>200)throw new IllegalArgumentException("Title too long");
         String sender=request.optString("senderName","Guest");if(sender.length()>40)sender=sender.substring(0,40);
-        return new JSONObject().put("id",id).put("url",MediaUrl.require(request.getString("url"))).put("title",title).put("sponsorBlock",request.optBoolean("sponsorBlock",true)).put("senderId",request.optString("senderId","")).put("senderName",sender);
+        return new JSONObject().put("id",id).put("url",MediaUrl.require(request.optString("pageUrl",request.getString("url")))).put("title",title).put("sponsorBlock",request.optBoolean("sponsorBlock",true)).put("senderId",request.optString("senderId","")).put("senderName",sender);
     }
     public synchronized JSONObject snapshot(){JSONArray list=new JSONArray();for(JSONObject item:items)list.put(new JSONObject(item.toString()));return new JSONObject().put("revision",revision).put("items",list).put("limit",LIMIT);}
     private void save(){revision++;storage.put("queue",snapshot().toString());}

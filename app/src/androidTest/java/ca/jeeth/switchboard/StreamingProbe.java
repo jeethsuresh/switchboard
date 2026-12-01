@@ -35,6 +35,7 @@ public final class StreamingProbe extends Instrumentation {
         check(played,"Native local MP4 playback did not advance");
         post("/v1/control",new JSONObject().put("requestId","probe-pause").put("command","pause"),token);Thread.sleep(300);runOnMainSync(()->check(!current.get().getPlayWhenReady(),"Pause was ignored"));
         post("/v1/control",new JSONObject().put("requestId","probe-stop").put("command","stop"),token);Thread.sleep(300);runOnMainSync(()->{try{check(field(target,"player")==null,"Stop retained player");}catch(Exception e){throw new RuntimeException(e);}});
+        HlsPlaybackCheck.run(this,(StreamingActivity)target);
         QueuePlaybackCheck.run(this,(StreamingActivity)target,token,"http://127.0.0.1:"+fixture.getListeningPort());
         activity=TvInterfaceCheck.run(this,(StreamingActivity)target);Activity endTarget=activity;
         runOnMainSync(endTarget::finish);waitForIdleSync();
@@ -42,6 +43,6 @@ public final class StreamingProbe extends Instrumentation {
         while(SystemClock.uptimeMillis()<exitDeadline){runOnMainSync(()->destroyed.set(endTarget.isDestroyed()));if(destroyed.get())break;Thread.sleep(100);}
         check(destroyed.get(),"Streaming Activity did not finish");
         try{new Socket("127.0.0.1",8787).close();throw new AssertionError("Receiver still listening after exit");}catch(ConnectException expected){}
-        result.putString("streaming","Native MP4, authenticated controls, queue order/completion/Next/stop, TV seek buttons, playlist drawer/Home dialogs, and listener shutdown passed");finish(Activity.RESULT_OK,result);
-    }catch(Throwable e){try{android.graphics.Bitmap shot=getUiAutomation().takeScreenshot();if(shot!=null)try(OutputStream out=new FileOutputStream(new File(getTargetContext().getFilesDir(),"failure.png"))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);shot.recycle();}}catch(Exception ignored){}result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null){Activity a=activity;runOnMainSync(a::finish);}}},"stream-probe").start();}
+        result.putString("streaming","Native MP4/HLS, generic JavaScript iframe extraction, English-first audio/CC, repeated expiring grants, authenticated controls, queue order/completion/Next/stop, TV seek buttons, playlist drawer/Home dialogs, and listener shutdown passed");finish(Activity.RESULT_OK,result);
+    }catch(Throwable e){try{android.graphics.Bitmap shot=getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).takeScreenshot();if(shot!=null)try(OutputStream out=new FileOutputStream(new File(getTargetContext().getFilesDir(),"failure.png"))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);shot.recycle();}}catch(Exception ignored){}result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null){Activity a=activity;runOnMainSync(a::finish);}}},"stream-probe").start();}
 }

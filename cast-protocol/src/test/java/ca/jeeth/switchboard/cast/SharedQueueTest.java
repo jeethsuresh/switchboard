@@ -21,6 +21,11 @@ public class SharedQueueTest {
         try{restored.mutate(add("secret").put("headers",new JSONObject().put("Cookie","private")));fail();}catch(IllegalArgumentException expected){}
         assertFalse(disk.get("queue").contains("private"));
     }
+    @Test public void detectedMediaSavesItsOriginalPage(){
+        SharedQueue q=new SharedQueue(storage);q.mutate(add("temporary.m3u8").put("pageUrl","https://example.com/watch/123"));
+        assertEquals("https://example.com/watch/123",new SharedQueue(storage).take(null).getString("url"));
+        assertFalse(disk.get("queue").contains("temporary.m3u8"));
+    }
     @Test public void staleReorderAndSelectionCannotOverwriteAnotherSender(){
         SharedQueue q=new SharedQueue(storage);q.mutate(add("a"));JSONObject old=q.snapshot();q.mutate(add("b"));String a=old.getJSONArray("items").getJSONObject(0).getString("id");
         for(String action:Arrays.asList("move","remove","clear"))try{q.mutate(new JSONObject().put("command",action).put("id",a).put("revision",old.getLong("revision")));fail();}catch(SharedQueue.Conflict expected){}

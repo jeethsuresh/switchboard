@@ -93,7 +93,7 @@ app.whenReady().then(() => {
         const cookies=await browser.webContents.session.cookies.get({url:value});
         const headers={'User-Agent':browser.webContents.getUserAgent(),Referer:browser.webContents.getURL()};
         if(cookies.length)headers.Cookie=cookies.map(c=>`${c.name}=${c.value}`).join('; ');
-        const body=playBody(value,true,headers);body.mime=media.get(value).mime;
+        const body=playBody(value,true,headers);body.mime=media.get(value).mime;body.pageUrl=mediaUrl(browser.webContents.getURL());
         return request(config.target,'/v1/play',body,config.token);
       }
       default: throw Error('Unknown action.');

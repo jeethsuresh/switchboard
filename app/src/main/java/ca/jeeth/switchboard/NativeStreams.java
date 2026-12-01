@@ -41,7 +41,10 @@ final class NativeStreams {
             if(height>1080)for(MediaCodecInfo info:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos())if(info.getName().equals(decoder)&&android.os.Build.VERSION.SDK_INT>=29)return info.isHardwareAccelerated();return true;
         }catch(Exception unsupported){return false;}
     }
-    private static JSONObject format(JSONObject raw)throws Exception{return new JSONObject().put("url",raw.getString("url")).put("format_id",raw.optInt("itag")).put("filesize",Long.parseLong(raw.getString("contentLength"))).put("protocol","https").put("http_headers",new JSONObject().put("User-Agent",YT_UA)).put("downloader_options",new JSONObject().put("http_chunk_size",10485760));}
+    private static JSONObject format(JSONObject raw)throws Exception{
+        JSONObject f=new JSONObject().put("url",raw.getString("url")).put("format_id",raw.optInt("itag")).put("filesize",Long.parseLong(raw.getString("contentLength"))).put("protocol","https").put("http_headers",new JSONObject().put("User-Agent",YT_UA)).put("downloader_options",new JSONObject().put("http_chunk_size",10485760));
+        JSONObject track=raw.optJSONObject("audioTrack");if(track!=null){String id=track.optString("id","original");f.put("audioId",id).put("language",id.split("\\.",2)[0]).put("label",track.optString("displayName",id)).put("audioDefault",track.optBoolean("audioIsDefault"));}return f;
+    }
     private static long score(JSONObject raw){return raw.optLong("height")*100000000L+raw.optLong("fps")*1000000L+raw.optLong("bitrate");}
     static JSONObject youtube(Context context,String url)throws Exception{
         String id=youtubeId(url);String page=id==null?url:"https://www.youtube.com/watch?v="+id;
@@ -59,13 +62,16 @@ final class NativeStreams {
         boolean live=details.optBoolean("isLive")||(broadcast!=null&&broadcast.optBoolean("isLiveNow"));
         JSONObject info=new JSONObject().put("id",id).put("title",details.optString("title","YouTube")).put("duration",details.optDouble("lengthSeconds",0)).put("is_live",live).put("extractor_key","Youtube").put("_resolver","native-youtube");
         if(live&&data.has("hlsManifestUrl"))return info.put("url",data.getString("hlsManifestUrl")).put("protocol","m3u8_native").put("http_headers",new JSONObject().put("User-Agent",YT_UA));
-        JSONArray formats=data.optJSONArray("adaptiveFormats");JSONObject video=null,audio=null;
+        JSONObject captions=response.optJSONObject("captions");captions=captions==null?null:captions.optJSONObject("playerCaptionsTracklistRenderer");JSONArray tracks=captions==null?null:captions.optJSONArray("captionTracks"),subs=new JSONArray();
+        if(tracks!=null)for(int i=0;i<tracks.length();i++){JSONObject t=tracks.getJSONObject(i);String base=t.optString("baseUrl");if(!base.startsWith("https://"))continue;String language=t.optString("languageCode");JSONObject name=t.optJSONObject("name");String label=name==null?language:name.optString("simpleText",language);subs.put(new JSONObject().put("url",base+"&fmt=vtt").put("ext","vtt").put("language",language).put("name",label+(t.optString("kind").equals("asr")?" (automatic)":"")));}info.put("caption_tracks",subs);
+        JSONArray formats=data.optJSONArray("adaptiveFormats");JSONObject video=null,audio=null;Map<String,JSONObject> alternatives=new LinkedHashMap<>();
         if(formats!=null)for(int i=0;i<formats.length();i++){JSONObject raw=formats.getJSONObject(i);if(!raw.has("url")||!raw.has("contentLength"))continue;String mime=raw.optString("mimeType");
             if(mime.startsWith("video/")&&supported(raw)&&(video==null||score(raw)>score(video)))video=raw;
-            else if(mime.startsWith("audio/")&&(audio==null||raw.optLong("bitrate")>audio.optLong("bitrate")))audio=raw;
+            else if(mime.startsWith("audio/")){JSONObject track=raw.optJSONObject("audioTrack");String key=track==null?"original":track.optString("id","original");JSONObject old=alternatives.get(key);if(old==null||raw.optLong("bitrate")>old.optLong("bitrate"))alternatives.put(key,raw);}
         }
+        JSONArray available=new JSONArray();int best=-1;for(JSONObject raw:alternatives.values()){JSONObject f=format(raw);available.put(f);String lang=f.optString("language");int rank=(lang.equals("en")||lang.startsWith("en-")?100:0)+(f.optBoolean("audioDefault")?10:0);if(rank>best){best=rank;audio=raw;}}
         if(video==null||audio==null)throw new IOException("Native formats unavailable");
-        return info.put("height",video.optInt("height")).put("requested_formats",new JSONArray().put(format(video)).put(format(audio)));
+        return info.put("height",video.optInt("height")).put("available_audio",available).put("requested_formats",new JSONArray().put(format(video)).put(format(audio)));
     }
     static JSONObject twitch(String url)throws Exception{
         Uri uri=Uri.parse(url);String host=uri.getHost();if(host==null||!(host.equalsIgnoreCase("twitch.tv")||host.equalsIgnoreCase("www.twitch.tv")||host.equalsIgnoreCase("m.twitch.tv")))throw new IOException("Not a Twitch page");
