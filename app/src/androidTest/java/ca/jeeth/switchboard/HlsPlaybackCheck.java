@@ -35,7 +35,8 @@ final class HlsPlaybackCheck {
     }
     private NanoHTTPD.Response serve(NanoHTTPD.IHTTPSession session){try{
         String path=session.getUri();
-        if(path.equals("/script"))return NanoHTTPD.newFixedLengthResponse("<html><iframe src='https://www.youtube.com/embed/switchboard-fixture'></iframe><iframe src='/embedded'></iframe></html>");
+        if(path.equals("/script-with-player"))return NanoHTTPD.newFixedLengthResponse("<html><iframe src='https://www.youtube.com/embed/switchboard-fixture'></iframe><iframe src='/embedded'></iframe></html>");
+        if(path.equals("/script"))return NanoHTTPD.newFixedLengthResponse("<html><iframe src='/embedded'></iframe></html>");
         if(path.equals("/embedded"))return NanoHTTPD.newFixedLengthResponse("<html><video muted></video><button class='play-button' onclick=\"fetch('/grant').then(r=>r.text()).then(u=>document.querySelector('video').src=u)\">Play</button></html>");
         if(path.equals("/grant"))return NanoHTTPD.newFixedLengthResponse(base+"/entry.m3u8");
         if(path.equals("/entry.m3u8")||path.equals("/live.m3u8")){synchronized(this){token++;grants++;}NanoHTTPD.Response r=NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.REDIRECT,"text/plain","");r.addHeader("Location",base+"/grant/"+token+"/master.m3u8");r.addHeader("Cache-Control","no-store");return r;}
@@ -45,8 +46,9 @@ final class HlsPlaybackCheck {
         probe.setInTouchMode(false);probe.waitForIdleSync();
         NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession session){return HlsPlaybackCheck.this.serve(session);}};fixture.start(5000,true);base="http://127.0.0.1:"+fixture.getListeningPort();
         try{
-            JSONObject extracted=HtmlMediaExtractor.resolve(probe.getTargetContext(),base+"/script");check(extracted.optString("protocol").startsWith("m3u8"),"Generic iframe/JS player did not yield HLS");check(extracted.getString("url").equals(base+"/entry.m3u8"),"Generic detector chose an unrelated URL");
-            activity.accept(new JSONObject().put("command","play").put("url",base+"/entry.m3u8").put("senderName","HLS test"));
+            JSONObject extracted=HtmlMediaExtractor.resolve(probe.getTargetContext(),base+"/script-with-player");check(extracted.optString("protocol").startsWith("m3u8"),"Generic iframe/JS player did not yield HLS");check(extracted.getString("url").equals(base+"/entry.m3u8"),"Generic detector chose an unrelated URL");
+            StreamResolver.Result resolved=StreamResolver.resolve(probe.getTargetContext(),new JSONObject().put("url",base+"/script"),"html-fixture");check(resolved.info.optString("protocol").startsWith("m3u8"),"Maintained-extractor to browser fallback did not resolve the script-created stream");
+            activity.accept(new JSONObject().put("command","play").put("url",base+"/script").put("senderName","HLS test"));
             await(()->{ExoPlayer p=player();if(p==null)return false;p.setVolume(0);return p.getPlaybackState()==Player.STATE_READY&&p.getCurrentPosition()>500&&selected(C.TRACK_TYPE_AUDIO,"en");},"HLS did not start in English despite Spanish being manifest default");
             check(main(()->!selected(C.TRACK_TYPE_TEXT,null)),"Captions must initially be off");
             choose(false,"Spanish");check(main(()->field(field(activity,"tracks"),"audioLanguage")).equals("es"),"Spanish dialog action did not run");await(()->selected(C.TRACK_TYPE_AUDIO,"es"),"Audio selection did not change to Spanish");
@@ -55,7 +57,7 @@ final class HlsPlaybackCheck {
             main(()->{player().pause();player().seekTo(65000);return null;});await(()->player().getPlaybackState()==Player.STATE_READY&&player().getCurrentPosition()>=64900,"Initial seek failed");
             int before=grants;token++;
             main(()->{player().seekTo(1000);return null;});
-            await(()->grants>before&&player()!=null&&player().getPlaybackState()==Player.STATE_READY&&player().getCurrentPosition()>=900&&player().getCurrentPosition()<2000,"Expired HLS did not reacquire the original master and preserve position");
+            await(()->grants>before&&player()!=null&&player().getPlaybackState()==Player.STATE_READY&&player().getCurrentPosition()>=900&&player().getCurrentPosition()<2000,"Expired HLS did not reacquire the original page and preserve position");
             check(main(()->!player().getPlayWhenReady()&&selected(C.TRACK_TYPE_AUDIO,"es")&&selected(C.TRACK_TYPE_TEXT,"en")),"Renewal lost pause/audio/caption choices");
             int first=grants;token++;main(()->{player().seekTo(80000);return null;});
             await(()->grants>first&&player()!=null&&player().getPlaybackState()==Player.STATE_READY&&player().getCurrentPosition()>=79900,"Second expired grant did not renew");
