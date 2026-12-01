@@ -25,8 +25,11 @@ final class HlsPlaybackCheck {
     private void await(Callable<Boolean> condition,String why)throws Exception{long until=SystemClock.uptimeMillis()+45000;do{if(main(condition))return;Thread.sleep(50);}while(SystemClock.uptimeMillis()<until);throw new AssertionError(why+" · "+activity.status());}
     private boolean selected(int type,String language)throws Exception{ExoPlayer p=player();if(p==null)return false;for(Tracks.Group g:p.getCurrentTracks().getGroups())if(g.getType()==type)for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)&&(language==null||language.equals(g.getTrackFormat(i).language)))return true;return false;}
     private void choose(boolean text,String name)throws Exception{
-        main(()->{PlaybackTracks controls=(PlaybackTracks)field(activity,"tracks");if(text)controls.showCaptions();else controls.showAudio();AlertDialog dialog=(AlertDialog)field(controls,"dialog");check(dialog!=null&&dialog.isShowing(),"Track dialog missing");android.widget.ListView list=dialog.getListView();int found=-1;for(int i=0;i<list.getCount();i++)if(list.getItemAtPosition(i).toString().contains(name))found=i;check(found>=0,"Missing track: "+name);check(list.requestFocus(),"Track list lacks remote focus");list.setSelection(found);return null;});
-        Thread.sleep(150);probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);Thread.sleep(150);
+        int target=main(()->{PlaybackTracks controls=(PlaybackTracks)field(activity,"tracks");if(text)controls.showCaptions();else controls.showAudio();AlertDialog dialog=(AlertDialog)field(controls,"dialog");check(dialog!=null&&dialog.isShowing(),"Track dialog missing");android.widget.ListView list=dialog.getListView();int found=-1;for(int i=0;i<list.getCount();i++)if(list.getItemAtPosition(i).toString().contains(name))found=i;check(found>=0,"Missing track: "+name);check(list.requestFocus(),"Track list lacks remote focus");return found;});
+        Thread.sleep(150);
+        for(int attempt=0;attempt<12;attempt++){int selected=main(()->((AlertDialog)field(field(activity,"tracks"),"dialog")).getListView().getSelectedItemPosition());if(selected==target)break;probe.sendKeyDownUpSync(selected<target?KeyEvent.KEYCODE_DPAD_DOWN:KeyEvent.KEYCODE_DPAD_UP);Thread.sleep(70);}
+        check(main(()->((AlertDialog)field(field(activity,"tracks"),"dialog")).getListView().getSelectedItemPosition())==target,"D-pad could not focus "+name);
+        probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);Thread.sleep(150);
         check(main(()->!((AlertDialog)field(field(activity,"tracks"),"dialog")).isShowing()),"D-pad selection did not close the track dialog");
     }
     private NanoHTTPD.Response serve(NanoHTTPD.IHTTPSession session){try{
@@ -45,7 +48,7 @@ final class HlsPlaybackCheck {
             activity.accept(new JSONObject().put("command","play").put("url",base+"/entry.m3u8").put("senderName","HLS test"));
             await(()->{ExoPlayer p=player();if(p==null)return false;p.setVolume(0);return p.getPlaybackState()==Player.STATE_READY&&p.getCurrentPosition()>500&&selected(C.TRACK_TYPE_AUDIO,"en");},"HLS did not start in English despite Spanish being manifest default");
             check(main(()->!selected(C.TRACK_TYPE_TEXT,null)),"Captions must initially be off");
-            choose(false,"Spanish");await(()->selected(C.TRACK_TYPE_AUDIO,"es"),"Audio selection did not change to Spanish");
+            choose(false,"Spanish");check(main(()->field(field(activity,"tracks"),"audioLanguage")).equals("es"),"Spanish dialog action did not run");await(()->selected(C.TRACK_TYPE_AUDIO,"es"),"Audio selection did not change to Spanish");
             choose(true,"English");await(()->selected(C.TRACK_TYPE_TEXT,"en"),"English captions did not select");
             await(()->!player().getCurrentCues().cues.isEmpty(),"Selected VTT captions were not rendered");
             main(()->{player().pause();player().seekTo(65000);return null;});await(()->player().getPlaybackState()==Player.STATE_READY&&player().getCurrentPosition()>=64900,"Initial seek failed");
