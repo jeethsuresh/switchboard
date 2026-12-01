@@ -15,6 +15,7 @@ final class RangeDataSourceCheck {
         byte[] payload=new byte[32771];for(int i=0;i<payload.length;i++)payload[i]=(byte)(i*31);
         AtomicInteger requests=new AtomicInteger(),unbounded=new AtomicInteger();
         NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession session){
+            if(session.getUri().equals("/caption"))return newFixedLengthResponse(Response.Status.OK,"text/vtt","WEBVTT\n");
             requests.incrementAndGet();String range=session.getHeaders().getOrDefault("range","");
             if(!range.matches("bytes=[0-9]+-[0-9]+")){unbounded.incrementAndGet();return newFixedLengthResponse(Response.Status.BAD_REQUEST,"text/plain","Finite range required");}
             String[] span=range.substring(6).split("-");int start=Integer.parseInt(span[0]),end=Integer.parseInt(span[1]);
@@ -33,6 +34,8 @@ final class RangeDataSourceCheck {
             }
             source.open(new DataSpec.Builder().setUri(uri).build());source.read(new byte[20],0,20);source.close();int stopped=requests.get();Thread.sleep(50);
             if(requests.get()!=stopped||source.getUri()!=null||unbounded.get()!=0)throw new AssertionError("Range close/bounds contract failed");
+            YoutubeRangeDataSource sidecar=new YoutubeRangeDataSource(new DefaultHttpDataSource.Factory().createDataSource(),payload.length,4096,uri.toString());
+            try{long length=sidecar.open(new DataSpec.Builder().setUri(uri.buildUpon().path("/caption").build()).build());if(length!=7)throw new AssertionError("Caption inherited the video file length");byte[] bytes=new byte[32];ByteArrayOutputStream text=new ByteArrayOutputStream();int n;while((n=sidecar.read(bytes,0,32))!=C.RESULT_END_OF_INPUT)text.write(bytes,0,n);if(!text.toString("UTF-8").equals("WEBVTT\n"))throw new AssertionError("Caption inherited finite video ranges");}finally{sidecar.close();}
         }finally{source.close();fixture.stop();}
     }
 }
