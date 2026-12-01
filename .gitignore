@@ -12,3 +12,8 @@ local.properties
 bridge/*.jar
 bridge-key
 .local/
+
+node_modules/
+sender-desktop/dist/
+
+device-results/

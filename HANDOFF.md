@@ -1,3 +1,39 @@
+# Streaming party update — 2026-11-28
+
+Current source is 0.5.0 (versionCode 8); native sender apps are 0.2.0. Streaming
+supports PIN-free named participants, canonical sender tags, persistent named
+playlists, a Home Playlists entry, an in-player playlist drawer and explicit ten-
+second seek controls. Home Down now reaches Playlists, then Settings. Opening and
+editing the drawer preserves the actual player and play/pause state. See
+STREAMING.md for limits, joining and source resolution.
+
+Public YouTube/Twitch first use small native public-player metadata requests;
+yt-dlp/QuickJS remains the fallback and gets one retry after fast-path playback
+failure. Lobby warmup/update no longer blocks video lookup. Short-lived resolved
+metadata stays in RAM, with next-queue prefetch. The finite Googlevideo range fix
+from the physically validated 0.4.2 build remains in place.
+
+Version 0.5.0 has now been installed in place with the TV's original matching key.
+Physical tests covered ten-second controls, Home and drawer playlist management,
+shared participant/sender tags, queue completion/Next/Stop, YouTube 4K/live, Twitch
+live/VOD and the real SponsorBlock toggle. The owner confirmed clear audible
+speech after the initial deliberately muted checks. See PLAYBACK_VALIDATION.md.
+
+Twitch live initially waited about 33 seconds on a marked-ad-only playlist.
+Prefer its public embed live profile; the same TV then started in 4.3 seconds
+and replayed in 1.1 seconds with zero rebuffers. VOD uses the site profile.
+Marked-ad filtering and full-extractor fallback remain; service-side changes can
+still affect playback. The corrected build remains the unreleased 0.5.0/code 8.
+
+For future device tests, use LivePlaybackProbe with explicit external-media opt-in.
+It defaults to muted playback; use muted=false only for an intended audible check.
+Remove the test APK afterward, restore the complete accessibility service list and
+original enabled guard state, and verify Bound services. Never run the emulator
+setup scripts on the TV. Preserve launcher settings, signing identity, private
+backups and connection details. The older notes below are historical.
+
+---
+
 # Continue Watching and thumbnails — 2026-10-28
 
 Current installed launcher: 0.3.1 (versionCode 4). The owner requested a horizontal Continue Watching row ABOVE the recently used app: center → Up once Recent app → Up twice Continue Watching; Left/Right browse, Down returns to Recent app. The 4×4 app grid and HDMI rail remain. The same row is available in the hold-Home overlay. The owner then requested thumbnails, now included.
@@ -64,3 +100,48 @@ Build offline with cached tools:
 JDK is Android Studio's bundled JBR; ADB is $ANDROID_HOME/platform-tools/adb. The source is tracked at https://github.com/jeethsuresh/switchboard on main. Source archive excludes generated builds, local.properties, caches and private helper keys. The debug signing key remains outside the project in the existing development environment; retain it for compatible updates and run-as helper experimentation.
 
 The original development workspace also contains SwitchboardTV-0.2.0.apk, SwitchboardTV-source.zip and SwitchboardTV-home.png. Generated binaries and private connection details are not tracked in Git. APK SHA256: 72b48c6675ded01fb12302c09ca577dbd8e6a6c4f37e579ef708879cd46431d0.
+
+## Streaming work — 2026-11-27
+
+Version 0.4.0 adds an on-demand Streaming tile below HDMI 3, native Media3 receiver,
+YouTube/Twitch/generic yt-dlp resolution, SponsorBlock, marked Twitch HLS ad gaps,
+and separate Android/Electron sender apps. See STREAMING.md. Existing launcher,
+remote guard, Continue Watching, and parked PiP paths are retained. No physical TV
+was connected, awakened, installed, or modified during this implementation.
+
+Use the new tests/StreamingProbe only on an isolated emulator for fixture media
+validation. tests/run-device-tests.sh changes emulator navigation settings; do not
+run it on the owner's TV. Existing physical-TV privacy/signing/ADB instructions
+above still apply. Development APKs created on another host may use a different
+debug signing key; preserve the actual installed TV's signing identity for updates.
+
+## TV-hosted browser sender — 2026-11-27
+
+Version 0.4.1 serves a bundled sender page from the existing LAN receiver and
+shows a locally generated QR code, URL, and PIN on the Streaming screen.
+Browser pairing uses the existing token API; native clients continue to work.
+Exact-origin and restricted-Host checks protect the new browser surface without
+opening general CORS. The QR contains the address alone and updates on network
+changes. HTTP LAN access and the physical TV/signing/ADB instructions still apply.
+See STREAMING.md for browser storage and arbitrary-site detection limits.
+
+## Shared queue and physical playback — 2026-11-28
+
+Version 0.4.2 adds a persistent TV-owned pending queue, shared browser editing,
+automatic completion/Next, and correct buffering status. Original-key-signed 0.4.1
+and then 0.4.2 were installed in place on the owner's TV. Launcher preferences and
+six remote mappings were preserved. The original matching development key is kept
+outside this repository; do not replace the app with an APK signed by another key.
+
+Real TV tests exercised YouTube VOD, the current YouTube channel livestream,
+Twitch live/VOD, and SponsorBlock's real on/off seek. A deterministic 4.6-second
+YouTube buffer starvation was traced to open-ended progressive CDN requests;
+0.4.2 uses finite ranges while preserving the extractor's full-file size and seek
+offsets. See PLAYBACK_VALIDATION.md for measured results and limitations.
+
+Use LivePlaybackProbe only with explicit authorization for actual TV/media testing.
+It does not run tests/run-device-tests.sh or modify TV navigation/power settings.
+Queue/range fixture checks are also included in the isolated emulator probe.
+Keep connection addresses, keys, test credentials, viewing data and screenshots
+out of the repository. Preserve the original accessibility list, rebind the guard
+after updates/instrumentation, and verify Bound services before finishing.
