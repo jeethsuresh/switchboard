@@ -60,7 +60,7 @@ final class StreamResolver {
                     .addOption("--socket-timeout",15).addOption("--retries",1).addOption("--extractor-retries",1)
                     .addOption("-f","bv[height<=2160]+ba[language^=en]/bv[height<=2160]+ba/b[height<=2160]/b");
                 try{info=new JSONObject(YoutubeDL.getInstance().execute(query,processId,null).getOut()).put("_resolver","yt-dlp");}
-                catch(Exception unsupported){if(Thread.currentThread().isInterrupted())throw new InterruptedException();info=HtmlMediaExtractor.resolve(context,url);}
+                catch(Exception unsupported){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(NativeStreams.publicPlayer(url))throw unsupported;info=HtmlMediaExtractor.resolve(context,url);}
             }
             audioChoices(info);
             if(request.optJSONObject("headers")==null&&!info.optBoolean("_cacheHit"))remember(url,info);

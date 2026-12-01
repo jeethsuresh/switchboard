@@ -35,7 +35,7 @@ final class HlsPlaybackCheck {
     }
     private NanoHTTPD.Response serve(NanoHTTPD.IHTTPSession session){try{
         String path=session.getUri();
-        if(path.equals("/script"))return NanoHTTPD.newFixedLengthResponse("<html><iframe src='/embedded'></iframe></html>");
+        if(path.equals("/script"))return NanoHTTPD.newFixedLengthResponse("<html><iframe src='https://www.youtube.com/embed/switchboard-fixture'></iframe><iframe src='/embedded'></iframe></html>");
         if(path.equals("/embedded"))return NanoHTTPD.newFixedLengthResponse("<html><video muted></video><button class='play-button' onclick=\"fetch('/grant').then(r=>r.text()).then(u=>document.querySelector('video').src=u)\">Play</button></html>");
         if(path.equals("/grant"))return NanoHTTPD.newFixedLengthResponse(base+"/entry.m3u8");
         if(path.equals("/entry.m3u8")||path.equals("/live.m3u8")){synchronized(this){token++;grants++;}NanoHTTPD.Response r=NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.REDIRECT,"text/plain","");r.addHeader("Location",base+"/grant/"+token+"/master.m3u8");r.addHeader("Cache-Control","no-store");return r;}

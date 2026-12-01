@@ -29,6 +29,7 @@ final class NativeStreams {
         }finally{c.disconnect();}
     }
     static boolean youtube(String url){String host=Uri.parse(url).getHost();return host!=null&&(host.equalsIgnoreCase("youtu.be")||host.equalsIgnoreCase("youtube.com")||host.toLowerCase(Locale.ROOT).endsWith(".youtube.com"));}
+    static boolean publicPlayer(String url){String host=Uri.parse(url).getHost();if(host==null)return false;host=host.toLowerCase(Locale.ROOT);return youtube(url)||host.equals("youtube-nocookie.com")||host.endsWith(".youtube-nocookie.com")||host.equals("twitch.tv")||host.endsWith(".twitch.tv");}
     static String youtubeId(String url){Uri uri=Uri.parse(url);String id=uri.getQueryParameter("v"),host=uri.getHost();List<String> parts=uri.getPathSegments();
         if(id==null&&host!=null&&host.equalsIgnoreCase("youtu.be")&&!parts.isEmpty())id=parts.get(0);
         if(id==null&&parts.size()>=2&&Arrays.asList("shorts","embed","live").contains(parts.get(0)))id=parts.get(1);
