@@ -62,6 +62,7 @@ final class StreamResolver {
                 try{info=new JSONObject(YoutubeDL.getInstance().execute(query,processId,null).getOut()).put("_resolver","yt-dlp");}
                 catch(Exception unsupported){if(Thread.currentThread().isInterrupted())throw new InterruptedException();info=HtmlMediaExtractor.resolve(context,url);}
             }
+            audioChoices(info);
             if(request.optJSONObject("headers")==null&&!info.optBoolean("_cacheHit"))remember(url,info);
             info.put("_resolveMs",SystemClock.elapsedRealtime()-start);
         }
@@ -72,6 +73,14 @@ final class StreamResolver {
             catch(Exception unavailable){available=false;}
         }
         return new Result(info,media,new SponsorSegments(ranges),available);
+    }
+    private static void audioChoices(JSONObject info)throws Exception{
+        if(info.has("available_audio"))return;JSONArray selected=info.optJSONArray("requested_formats"),all=info.optJSONArray("formats");if(selected==null||all==null)return;
+        int audioIndex=-1;for(int i=0;i<selected.length();i++)if(selected.getJSONObject(i).optString("vcodec").equals("none"))audioIndex=i;if(audioIndex<0)return;
+        JSONObject original=selected.getJSONObject(audioIndex);String protocol=original.optString("protocol");Map<String,JSONObject> best=new LinkedHashMap<>();
+        for(int i=0;i<all.length();i++){JSONObject f=all.getJSONObject(i);if(!f.optString("vcodec").equals("none")||f.optString("acodec","none").equals("none")||!f.has("url")||!f.optString("protocol").equals(protocol))continue;String language=f.optString("language","und"),note=f.optString("format_note").toLowerCase(Locale.ROOT);String role=note.contains("descriptive")||note.contains("description")?"description":note.contains("original")?"original":"main";String key=language+"/"+role;JSONObject old=best.get(key);if(old==null||f.optDouble("abr",f.optDouble("tbr"))>old.optDouble("abr",old.optDouble("tbr")))best.put(key,f);}
+        JSONArray choices=new JSONArray();JSONObject english=null;for(Map.Entry<String,JSONObject> e:best.entrySet()){JSONObject f=new JSONObject(e.getValue().toString());String language=f.optString("language","und");String label=Locale.forLanguageTag(language).getDisplayName(Locale.ENGLISH);if(label.isEmpty())label="Original audio";if(e.getKey().endsWith("/description"))label+=" (audio description)";else if(e.getKey().endsWith("/original"))label+=" (original)";f.put("audioId",f.optString("format_id")).put("label",label);choices.put(f);if((language.equals("en")||language.startsWith("en-"))&&!e.getKey().endsWith("/description")&&(english==null||e.getKey().endsWith("/original")))english=f;}
+        if(choices.length()>0){info.put("available_audio",choices);if(english!=null)selected.put(audioIndex,english);else original.put("audioId",original.optString("format_id"));}
     }
     static MediaSource media(Context context,JSONObject info,JSONObject request,String audioId)throws Exception{
         JSONObject headers=request.optJSONObject("headers");

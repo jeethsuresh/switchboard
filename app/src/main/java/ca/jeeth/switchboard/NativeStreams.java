@@ -69,7 +69,7 @@ final class NativeStreams {
             if(mime.startsWith("video/")&&supported(raw)&&(video==null||score(raw)>score(video)))video=raw;
             else if(mime.startsWith("audio/")){JSONObject track=raw.optJSONObject("audioTrack");String key=track==null?"original":track.optString("id","original");JSONObject old=alternatives.get(key);if(old==null||raw.optLong("bitrate")>old.optLong("bitrate"))alternatives.put(key,raw);}
         }
-        JSONArray available=new JSONArray();int best=-1;for(JSONObject raw:alternatives.values()){JSONObject f=format(raw);available.put(f);String lang=f.optString("language");int rank=(lang.equals("en")||lang.startsWith("en-")?100:0)+(f.optBoolean("audioDefault")?10:0);if(rank>best){best=rank;audio=raw;}}
+        JSONArray available=new JSONArray();int best=-1;for(JSONObject raw:alternatives.values()){JSONObject f=format(raw);available.put(f);String lang=f.optString("language");int rank=(lang.equals("en")||lang.startsWith("en-")?100:0)+(f.optBoolean("audioDefault")?10:0)-(f.optString("label").toLowerCase(Locale.ROOT).matches(".*(descript|description).*" )?5:0);if(rank>best){best=rank;audio=raw;}}
         if(video==null||audio==null)throw new IOException("Native formats unavailable");
         return info.put("height",video.optInt("height")).put("available_audio",available).put("requested_formats",new JSONArray().put(format(video)).put(format(audio)));
     }

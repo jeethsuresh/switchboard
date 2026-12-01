@@ -25,8 +25,9 @@ final class HlsPlaybackCheck {
     private void await(Callable<Boolean> condition,String why)throws Exception{long until=SystemClock.uptimeMillis()+45000;do{if(main(condition))return;Thread.sleep(50);}while(SystemClock.uptimeMillis()<until);throw new AssertionError(why+" · "+activity.status());}
     private boolean selected(int type,String language)throws Exception{ExoPlayer p=player();if(p==null)return false;for(Tracks.Group g:p.getCurrentTracks().getGroups())if(g.getType()==type)for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)&&(language==null||language.equals(g.getTrackFormat(i).language)))return true;return false;}
     private void choose(boolean text,String name)throws Exception{
-        main(()->{PlaybackTracks controls=(PlaybackTracks)field(activity,"tracks");if(text)controls.showCaptions();else controls.showAudio();AlertDialog dialog=(AlertDialog)field(controls,"dialog");check(dialog!=null&&dialog.isShowing(),"Track dialog missing");android.widget.ListView list=dialog.getListView();int found=-1;for(int i=0;i<list.getCount();i++)if(list.getItemAtPosition(i).toString().contains(name))found=i;check(found>=0,"Missing track: "+name);list.requestFocus();list.setSelection(found);return null;});
-        probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);Thread.sleep(150);
+        main(()->{PlaybackTracks controls=(PlaybackTracks)field(activity,"tracks");if(text)controls.showCaptions();else controls.showAudio();AlertDialog dialog=(AlertDialog)field(controls,"dialog");check(dialog!=null&&dialog.isShowing(),"Track dialog missing");android.widget.ListView list=dialog.getListView();int found=-1;for(int i=0;i<list.getCount();i++)if(list.getItemAtPosition(i).toString().contains(name))found=i;check(found>=0,"Missing track: "+name);check(list.requestFocus(),"Track list lacks remote focus");list.setSelection(found);return null;});
+        Thread.sleep(150);probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);Thread.sleep(150);
+        check(main(()->!((AlertDialog)field(field(activity,"tracks"),"dialog")).isShowing()),"D-pad selection did not close the track dialog");
     }
     private NanoHTTPD.Response serve(NanoHTTPD.IHTTPSession session){try{
         String path=session.getUri();
@@ -37,6 +38,7 @@ final class HlsPlaybackCheck {
         if(path.startsWith("/grant/")){String[] parts=path.split("/",5);int grant=Integer.parseInt(parts[2]);if(grant!=token){denied++;return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.FORBIDDEN,"text/plain","Grant expired");}String asset="hls/"+path.substring(("/grant/"+grant+"/").length());InputStream in=probe.getContext().getAssets().open(asset);return NanoHTTPD.newChunkedResponse(NanoHTTPD.Response.Status.OK,path.endsWith(".m3u8")?"application/vnd.apple.mpegurl":path.endsWith(".vtt")?"text/vtt":"video/mp2t",in);}
     }catch(Exception ignored){}return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.NOT_FOUND,"text/plain","");}
     private void execute()throws Exception{
+        probe.setInTouchMode(false);probe.waitForIdleSync();
         NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession session){return HlsPlaybackCheck.this.serve(session);}};fixture.start(5000,true);base="http://127.0.0.1:"+fixture.getListeningPort();
         try{
             JSONObject extracted=HtmlMediaExtractor.resolve(probe.getTargetContext(),base+"/script");check(extracted.optString("protocol").startsWith("m3u8"),"Generic iframe/JS player did not yield HLS");check(extracted.getString("url").equals(base+"/entry.m3u8"),"Generic detector chose an unrelated URL");
