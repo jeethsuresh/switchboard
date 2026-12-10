@@ -12,7 +12,7 @@ import java.util.*;
 final class PlaybackTracks {
     interface Host {ExoPlayer player();JSONObject info();void audio(String id);}
     private final Activity activity;private final Host host;
-    private Button audioButton,ccButton;private AlertDialog dialog;
+    private Button audioButton,ccButton,speedButton;private AlertDialog dialog;
     private Runnable interaction = () -> {};
     void setInteraction(Runnable interaction){this.interaction=interaction;}
     private void showDialog(){
@@ -22,7 +22,11 @@ final class PlaybackTracks {
     private String audioLanguage="en",audioLabel="",textLanguage="en",textLabel="";
     String audioId="";private boolean captions;
     PlaybackTracks(Activity activity,Host host){this.activity=activity;this.host=host;}
-    void buttons(Button audio,Button cc){audioButton=audio;ccButton=cc;}
+    void buttons(Button audio, Button captions, Button speed) {
+        audioButton = audio;
+        ccButton = captions;
+        speedButton = speed;
+    }
     void reset(){audioId="";audioLanguage="en";audioLabel="";textLanguage="en";textLabel="";captions=false;dismiss();}
     void apply(){ExoPlayer p=host.player();if(p==null)return;
         p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon().clearOverrides()
@@ -36,6 +40,32 @@ final class PlaybackTracks {
         JSONArray external=host.info().optJSONArray("available_audio");if(external!=null)for(int i=0;i<external.length();i++){JSONObject f=external.optJSONObject(i);if(f.optString("audioId").equals(selectedAudioId()))audio="Audio: "+f.optString("label",language(f.optString("language")));}
         if(p!=null)for(Tracks.Group g:p.getCurrentTracks().getGroups())for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)){Format f=g.getTrackFormat(i);if(g.getType()==C.TRACK_TYPE_AUDIO&&external==null)audio="Audio: "+language(f.language);if(g.getType()==C.TRACK_TYPE_TEXT)cc="CC: "+language(f.language);}
         audioButton.setText(audio);ccButton.setText(cc);
+        speedButton.setText("Speed · " + speedLabel(p == null ? 1f : p.getPlaybackParameters().speed));
+    }
+    private static String speedLabel(float speed) {
+        return speed == 1f ? "Normal" : java.text.NumberFormat.getNumberInstance().format(speed) + "×";
+    }
+
+    void showSpeed() {
+        ExoPlayer player = host.player();
+        if (player == null || !player.isCommandAvailable(Player.COMMAND_SET_SPEED_AND_PITCH)) return;
+        dismiss();
+        float[] speeds = {.25f, .5f, .75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+        String[] labels = new String[speeds.length];
+        int selected = -1;
+        for (int i = 0; i < speeds.length; i++) {
+            labels[i] = speedLabel(speeds[i]);
+            if (speeds[i] == player.getPlaybackParameters().speed) selected = i;
+        }
+        dialog = new AlertDialog.Builder(activity).setTitle("Playback speed")
+            .setSingleChoiceItems(labels, selected, (window, which) -> {
+                if (host.player() == player) {
+                    player.setPlaybackSpeed(speeds[which]);
+                    refresh();
+                }
+                window.dismiss();
+            }).setNegativeButton("Close", null).create();
+        showDialog();
     }
     private String selectedAudioId(){if(!audioId.isEmpty())return audioId;JSONArray f=host.info().optJSONArray("requested_formats");if(f!=null)for(int i=0;i<f.length();i++)if(f.optJSONObject(i).has("audioId"))return f.optJSONObject(i).optString("audioId");return "";}
     void showAudio(){show(C.TRACK_TYPE_AUDIO);}

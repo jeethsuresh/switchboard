@@ -136,8 +136,9 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         label(settingsDrawer, "Playback settings", 23);
         Button audio = settingsAction("Audio language", tracks::showAudio);
         Button captions = settingsAction("CC", tracks::showCaptions);
+        Button speed = settingsAction("Playback speed", tracks::showSpeed);
         settingsAction("Close", this::closeSettings);
-        tracks.buttons(audio, captions);
+        tracks.buttons(audio, captions, speed);
         int width = Math.min(dp(340), getResources().getDisplayMetrics().widthPixels * 3 / 5);
         root.addView(settingsDrawer, new FrameLayout.LayoutParams(width, -1, Gravity.RIGHT));
         settingsDrawer.setVisibility(View.GONE);
