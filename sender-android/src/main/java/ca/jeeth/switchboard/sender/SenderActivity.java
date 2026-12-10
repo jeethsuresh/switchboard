@@ -61,9 +61,10 @@ public final class SenderActivity extends Activity {
         if (!target.isEmpty() && !token.isEmpty()) {
             request(target, "/v1/participants", new JSONObjectBuilder().put("command", "leave").value, true, result -> {});
         }
-        prefs.edit().remove("target").remove("token").remove("tvId").apply();
+        prefs.edit().remove("target").remove("token").remove("tvId").remove("name").apply();
         target = ""; token = ""; tvId = "";
         tv.setText("");
+        displayName.setText("");
         history.clear("home");
         status.setText("TV forgotten on this device.");
     }

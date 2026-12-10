@@ -243,7 +243,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     }
 
     private void refreshAddress() {
-        String next = server == null ? "" : SenderCodeView.address(ReceiverServer.PORT);
+        String next = server == null ? "" : SenderCodeView.address(this, ReceiverServer.PORT);
         if (next.equals(senderAddress)) return;
         senderAddress = next;
         address.setText(next.isEmpty() ? "Connect the TV to Wi-Fi or Ethernet" : next);

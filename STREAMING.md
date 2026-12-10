@@ -15,9 +15,7 @@ Participants exist in memory while joined. **Leave this TV** removes the session
 
 Native senders remember the TV address and can rediscover it by TV UUID after a DHCP change. Use **Join TV** to renew an expired session, and **Forget TV** to leave and remove the saved address. The TV's **Participants** view can remove people or clear the active sessions.
 
-## Access away from home
-
-Use a private VPN that routes to the TV. With a Tailscale subnet router on the home network, open the same numeric TV URL from an authorized VPN device. If Tailscale runs directly on the TV, use its numeric VPN address and port 8787. LAN discovery uses multicast, so enter the URL directly when away. Keep TCP 8787 off the public Internet because joining is PIN-free. See [Tailscale for Android TV](https://tailscale.com/docs/install/android) and [subnet routing](https://tailscale.com/docs/features/subnet-routers/how-to/setup).
+Open the QR link from a device on the TV’s Wi-Fi or home network. You can bookmark this address and use it from Home, HDMI or another app while the TV is online.
 
 The web page sends original URLs for the TV to resolve. Use a native sender to detect media and cookies from a site opened in its embedded browser.
 

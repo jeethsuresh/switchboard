@@ -2,6 +2,9 @@ package ca.jeeth.switchboard;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
 import android.util.AttributeSet;
 import android.widget.ImageView;
 import com.google.zxing.common.BitMatrix;
@@ -43,22 +46,28 @@ public final class SenderCodeView extends ImageView {
         }
     }
 
-    static String address(int port) {
-        String vpn = "";
+    static String address(Context context, int port) {
+        ConnectivityManager manager = context.getSystemService(ConnectivityManager.class);
+        LinkProperties link = manager.getLinkProperties(manager.getActiveNetwork());
+        if (link != null) {
+            for (LinkAddress address : link.getLinkAddresses()) {
+                InetAddress ip = address.getAddress();
+                if (ip instanceof Inet4Address && ip.isSiteLocalAddress()) return url(ip, port);
+            }
+        }
         try {
             for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!network.isUp() || network.isLoopback()) continue;
                 for (InetAddress ip : Collections.list(network.getInetAddresses())) {
-                    if (!(ip instanceof Inet4Address)) continue;
-                    String url = "http://" + ip.getHostAddress() + ":" + port + "/";
-                    if (ip.isSiteLocalAddress()) return url;
-                    byte[] bytes = ip.getAddress();
-                    if ((bytes[0] & 255) == 100 && (bytes[1] & 192) == 64) vpn = url;
+                    if (ip instanceof Inet4Address && ip.isSiteLocalAddress()) return url(ip, port);
                 }
             }
         } catch (SocketException unavailable) {
             return "";
         }
-        return vpn;
+        return "";
+    }
+    private static String url(InetAddress ip, int port) {
+        return "http://" + ip.getHostAddress() + ":" + port + "/";
     }
 }
