@@ -36,15 +36,15 @@ public final class SenderActivity extends Activity {
         screen=new LinearLayout(this);screen.setOrientation(LinearLayout.VERTICAL);int pad=Math.round(16*getResources().getDisplayMetrics().density);screen.setPadding(pad,pad,pad,pad);setContentView(screen);
         screen.setOnApplyWindowInsetsListener((view,insets)->{if(Build.VERSION.SDK_INT>=30){android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());view.setPadding(pad+bars.left,pad+bars.top,pad+bars.right,pad+bars.bottom);}else view.setPadding(pad+insets.getSystemWindowInsetLeft(),pad+insets.getSystemWindowInsetTop(),pad+insets.getSystemWindowInsetRight(),pad+insets.getSystemWindowInsetBottom());return insets;});screen.requestApplyInsets();
         home=new LinearLayout(this);home.setOrientation(LinearLayout.VERTICAL);ScrollView scroll=new ScrollView(this);scroll.addView(home);screen.addView(scroll,new LinearLayout.LayoutParams(-1,-1));
-        text(home,"Switchboard Send",28);text(home,"Open Streaming on your TV, then connect once.",16);
+        text(home,"Switchboard Send",28);text(home,"Scan the TV’s sender QR or enter its address.",16);
         tv=field(home,"TV address, e.g. http://192.168.1.10:8787",target);button(home,"Find TVs",this::discover);
         displayName=field(home,"Your name",prefs.getString("name",""));button(home,"Join TV",()->{String next=receiverAddress();if(next==null)return;request(next,"/v1/join",new JSONObjectBuilder().put("name",displayName.getText().toString().trim()).put("clientId",client).value,next.equals(target)&&!token.isEmpty(),result->{
             if(!tvId.isEmpty()&&!tvId.equals(result.optString("id")))history.clear("home");target=next;token=result.optString("token");tvId=result.optString("id");prefs.edit().putString("target",target).putString("token",token).putString("tvId",tvId).putString("name",result.optString("name")).apply();status.setText("Joined as "+result.optString("name")+". This TV is saved.");});});
         url=field(home,"Video or web page URL",prefs.getString("source",""));button(home,"Send to TV",()->send(url.getText().toString(),false));button(home,"Browse for video",()->openBrowser(url.getText().toString()));
         LinearLayout controls=new LinearLayout(this);home.addView(controls);button(controls,"Pause",()->control("pause"));button(controls,"Play",()->control("resume"));button(controls,"Stop",()->control("stop"));
         button(home,"Playback status",()->{if(requirePair())request(target,"/v1/status",null,true,r->status.setText(r.optString("state")+" · "+r.optString("error")));});
-        button(home,"Forget TV",()->{prefs.edit().remove("target").remove("token").remove("tvId").apply();target="";token="";tvId="";tv.setText("");history.clear("home");status.setText("TV forgotten on this device.");});
-        status=text(home,target.isEmpty()?"Waiting for a TV":"Saved TV ready. Open Streaming on the TV.",16);
+        button(home,"Forget TV",this::forgetTv);
+        status=text(home,target.isEmpty()?"Waiting for a TV":"Saved TV address ready.",16);
         GravitasEdgeNavigation.install(this,this::back,this::forward);receiveShare(getIntent());if(!token.isEmpty())discover();
     }
     private TextView text(LinearLayout parent,String value,int size){TextView v=new TextView(this);v.setText(value);v.setTextSize(size);v.setTextColor(0xffeff4f5);v.setPadding(0,8,0,8);parent.addView(v);return v;}
@@ -57,6 +57,16 @@ public final class SenderActivity extends Activity {
         if(direct&&browser!=null){body.put("pageUrl",MediaUrl.require(browser.getUrl()));JSONObject headers=new JSONObject().put("User-Agent",browser.getSettings().getUserAgentString()).put("Referer",browser.getUrl());String cookie=android.webkit.CookieManager.getInstance().getCookie(valid);if(cookie!=null)headers.put("Cookie",cookie);body.put("headers",headers);}
         request(target,"/v1/play",body,true,r->{if(!direct){prefs.edit().putString("source",valid).apply();url.setText(valid);}status.setText("Sent. Check playback status for the TV’s result.");Toast.makeText(this,"Sent to TV",Toast.LENGTH_SHORT).show();});
     }catch(Exception e){status.setText("Enter an HTTP or HTTPS video URL.");}}
+    private void forgetTv() {
+        if (!target.isEmpty() && !token.isEmpty()) {
+            request(target, "/v1/participants", new JSONObjectBuilder().put("command", "leave").value, true, result -> {});
+        }
+        prefs.edit().remove("target").remove("token").remove("tvId").apply();
+        target = ""; token = ""; tvId = "";
+        tv.setText("");
+        history.clear("home");
+        status.setText("TV forgotten on this device.");
+    }
     private void control(String command){if(requirePair())request(target,"/v1/control",new JSONObjectBuilder().put("command",command).put("requestId",UUID.randomUUID().toString()).value,true,r->status.setText("TV command accepted."));}
     private interface Reply {void receive(JSONObject result);}
     private void request(String base,String path,JSONObject body,boolean auth,Reply reply){status.setText("Connecting to TV…");final String secret=token;network.execute(()->{HttpURLConnection c=null;try{
@@ -65,7 +75,7 @@ public final class SenderActivity extends Activity {
         if(body!=null){byte[] bytes=body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);c.setRequestMethod("POST");c.setRequestProperty("Content-Type","application/json");c.setFixedLengthStreamingMode(bytes.length);c.setDoOutput(true);try(OutputStream out=c.getOutputStream()){out.write(bytes);}}
         int code=c.getResponseCode();InputStream input=code>=400?c.getErrorStream():c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] bytes=new byte[2048];try(InputStream in=input){int n;while(in!=null&&(n=in.read(bytes))!=-1){if(out.size()+n>65536)throw new IOException();out.write(bytes,0,n);}}
         JSONObject result=new JSONObject(out.toString("UTF-8"));if(code==409&&path.equals("/v1/join")&&!body.optBoolean("_newIdentity")){main.post(()->{client=UUID.randomUUID().toString();prefs.edit().putString("client",client).apply();request(base,path,new JSONObjectBuilder().put("name",body.optString("name")).put("clientId",client).put("_newIdentity",true).value,false,reply);});return;}if(code<200||code>=300)throw new IOException(result.optString("error","TV rejected request"));main.post(()->{if(!isDestroyed())reply.receive(result);});
-    }catch(Exception e){main.post(()->{if(!isDestroyed())status.setText(e instanceof IOException&&e.getMessage()!=null?"Connection failed: "+e.getMessage():"Could not connect. Open Streaming and check the TV address.");});}finally{if(c!=null)c.disconnect();}});}
+    }catch(Exception e){main.post(()->{if(!isDestroyed()&&(!auth||secret.equals(token)))status.setText(e instanceof IOException&&e.getMessage()!=null?"Connection failed: "+e.getMessage():"Could not connect. Check that the TV is online and the address is correct.");});}finally{if(c!=null)c.disconnect();}});}
     private void discover(){if(discovery!=null)return;status.setText("Finding TVs on this network…");nsd=(NsdManager)getSystemService(NSD_SERVICE);
         discovery=new NsdManager.DiscoveryListener(){public void onDiscoveryStarted(String t){}public void onDiscoveryStopped(String t){}public void onStartDiscoveryFailed(String t,int c){main.post(()->status.setText("Discovery unavailable. Enter the TV address manually."));stopDiscovery();}public void onStopDiscoveryFailed(String t,int c){}public void onServiceLost(NsdServiceInfo i){}
             public void onServiceFound(NsdServiceInfo service){if(!service.getServiceType().contains("_switchboard._tcp"))return;nsd.resolveService(service,new NsdManager.ResolveListener(){public void onResolveFailed(NsdServiceInfo i,int c){}public void onServiceResolved(NsdServiceInfo i){String host=i.getHost().getHostAddress();if(host.contains(":"))host="["+host+"]";String address="http://"+host+":"+i.getPort();byte[] id=i.getAttributes().get("id");String found=id==null?"":new String(id,java.nio.charset.StandardCharsets.UTF_8);main.post(()->{

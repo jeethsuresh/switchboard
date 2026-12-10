@@ -32,11 +32,12 @@ final class TvInterfaceCheck {
         try{try(OutputStream out=c.getOutputStream()){out.write(data);}check(c.getResponseCode()/100==2,"HTTP "+c.getResponseCode());ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[2048];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}return new JSONObject(out.toString("UTF-8"));}finally{c.disconnect();}
     }
     private ReceiverServer receiver()throws Exception{return (ReceiverServer)field(activity,"server");}
+    private androidx.media3.ui.PlayerView controller() throws Exception { return (androidx.media3.ui.PlayerView)field(activity,"playerView"); }
     private PlaylistPanel panel()throws Exception{return (PlaylistPanel)field(activity,"playlistPanel");}
     private ExoPlayer player()throws Exception{return (ExoPlayer)field(activity,"player");}
     private void click(String tag)throws Exception{main(()->{View button=activity.getWindow().getDecorView().findViewWithTag(tag);check(button!=null&&button.isEnabled(),"Missing enabled TV control: "+tag);button.performClick();return null;});Thread.sleep(100);}
     private void clickField(String name)throws Exception{main(()->{View button=(View)field(activity,name);check(button.isShown()&&button.isEnabled()&&button.requestFocus(),"TV control must be visible, enabled and focused: "+name);return null;});probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);Thread.sleep(150);}
-    private void waitReady()throws Exception{long until=SystemClock.uptimeMillis()+15000;while(SystemClock.uptimeMillis()<until){if(main(()->{ExoPlayer p=player();if(p==null)return false;p.setVolume(0);return p.getPlaybackState()==Player.STATE_READY&&p.getVideoDecoderCounters()!=null&&p.getVideoDecoderCounters().renderedOutputBufferCount>0&&((View)field(activity,"seekForward")).isEnabled();}))return;Thread.sleep(30);}throw new AssertionError("Native fixture did not decode with seek controls ready");}
+    private void waitReady()throws Exception{long until=SystemClock.uptimeMillis()+15000;while(SystemClock.uptimeMillis()<until){if(main(()->{ExoPlayer p=player();if(p==null)return false;p.setVolume(0);return p.getPlaybackState()==Player.STATE_READY&&p.getVideoDecoderCounters()!=null&&p.getVideoDecoderCounters().renderedOutputBufferCount>0;}))return;Thread.sleep(30);}throw new AssertionError("Native fixture did not decode with seek controls ready");}
     private void editDialog(String value,boolean save)throws Exception{main(()->{AlertDialog dialog=(AlertDialog)field(panel(),"editor");check(dialog!=null&&dialog.isShowing(),"Native editor not shown");View focus=dialog.getWindow().getDecorView().findFocus();check(focus instanceof EditText,"Name editor lacks input focus");((EditText)focus).setText(value);dialog.getButton(save?AlertDialog.BUTTON_POSITIVE:AlertDialog.BUTTON_NEGATIVE).performClick();return null;});Thread.sleep(150);}
     private void capture(String name)throws Exception{android.graphics.Bitmap shot=probe.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).takeScreenshot();check(shot!=null,"Screenshot unavailable");try(OutputStream out=new FileOutputStream(new File(probe.getTargetContext().getFilesDir(),name))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}finally{shot.recycle();}}
     private StreamingActivity execute()throws Exception{
@@ -49,13 +50,30 @@ final class TvInterfaceCheck {
             main(()->{activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);return null;});
             post("play",new JSONObject().put("url",base+"/controls.mp4").put("title","Control fixture"),true);waitReady();
             main(()->{player().pause();player().seekTo(12000);return null;});waitReady();
-            main(()->{androidx.media3.ui.PlayerView view=(androidx.media3.ui.PlayerView)field(activity,"playerView");view.showController();View play=view.findViewById(androidx.media3.ui.R.id.exo_play_pause);check(play.requestFocus(),"Native play focus: shown="+play.isShown()+", enabled="+play.isEnabled()+", focusable="+play.isFocusable()+", touch="+play.isInTouchMode());return null;});probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);check(main(()->((View)field(activity,"seekBack")).hasFocus()),"D-pad Up must reach the ten-second toolbar");
-            clickField("seekForward");check(Math.abs(main(()->player().getCurrentPosition())-22000)<300,"+10s position was "+main(()->player().getCurrentPosition()));
-            clickField("seekBack");check(Math.abs(main(()->player().getCurrentPosition())-12000)<300,"-10s position was "+main(()->player().getCurrentPosition()));
-            main(()->{player().seekTo(1000);return null;});clickField("seekBack");check(main(()->player().getCurrentPosition())==0,"Rewind must clamp at zero");
-            main(()->{player().seekTo(player().getDuration()-1000);return null;});clickField("seekForward");check(main(()->Math.abs(player().getCurrentPosition()-player().getDuration()))<100,"Forward must clamp at duration");
+            main(()->{
+                controller().showController();
+                View play = controller().findViewById(androidx.media3.ui.R.id.exo_play_pause);
+                check(play.requestFocus(), "Native play control must take focus");
+                return null;
+            });
+            probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            check(main(()->((View)field(activity,"playlistsButton")).hasFocus()), "D-pad Down must reach Playlists");
+            probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+            check(main(()->((View)field(activity,"settingsButton")).hasFocus()), "Settings must sit next to Playlists");
+            check(main(()->((View)field(activity,"playerCode")).isShown()), "Player must show the sender QR");
+            clickField("settingsButton");
+            View drawer=main(()->(View)field(activity,"settingsDrawer"));
+            check(main(()->drawer.isShown() && drawer.hasFocus()), "Settings drawer must take focus");
+            Thread.sleep(1700);
+            probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+            Thread.sleep(1700);
+            check(main(drawer::isShown), "A remote navigation key must restart the idle period");
+            Thread.sleep(1500);
+            check(main(()->!drawer.isShown() && !controller().isControllerFullyVisible()), "Settings and controller must expire together while a button is highlighted");
+            main(()->{controller().showController();return null;});
             main(()->{player().seekTo(12000);player().play();return null;});waitReady();ExoPlayer original=main(this::player);
             clickField("playlistsButton");check(main(()->panel().getVisibility()==View.VISIBLE&&panel().hasFocus()&&!((androidx.media3.ui.PlayerView)field(activity,"playerView")).getUseController()),"Drawer must own focus");
+            check(main(()->((View)field(panel(),"senderCode")).isShown()), "Playlist drawer must show the sender QR");
             capture("playlist-drawer.png");long before=main(()->player().getCurrentPosition());Thread.sleep(700);check(main(()->player()==original&&player().isPlaying()&&player().getCurrentPosition()>before+300),"Drawer must preserve active playback and surface");
             main(()->{activity.onBackPressed();return null;});check(main(()->panel().getVisibility()==View.GONE&&player()==original&&((View)field(activity,"playlistsButton")).hasFocus()),"Back must close drawer and restore its button");
             main(()->{player().pause();return null;});clickField("playlistsButton");click("tab:saved");click("library:new");editDialog(name,true);

@@ -73,7 +73,7 @@ public final class LivePlaybackProbe extends Instrumentation {
             muteHandler=new Handler(Looper.getMainLooper());muteHandler.post(mute);
             ReceiverServer receiver=(ReceiverServer)field(activity,"server");probeClientId="playback-probe-"+UUID.randomUUID();String token=post("join",new JSONObject().put("name","Playback test").put("clientId",probeClientId),null).getString("token");
             if("hls".equals(args.getString("mode"))){HlsPlaybackCheck.run(this,activity);result.putString("hls","Generic JavaScript/iframe extraction, English default, audio/CC switching, repeated expiry/position/pause restoration and Stop cancellation passed");finish(Activity.RESULT_OK,result);return;}
-            if("interface".equals(args.getString("mode"))){activity=TvInterfaceCheck.run(this,activity);result.putString("interface","TV ten-second seeks, focus, continuous drawer playback, saved playlist CRUD and Home entry passed");finish(Activity.RESULT_OK,result);return;}
+            if("interface".equals(args.getString("mode"))){activity=TvInterfaceCheck.run(this,activity);result.putString("interface","TV timed settings, QR placement, focus, continuous drawer playback, saved playlist CRUD and Home entry passed");finish(Activity.RESULT_OK,result);return;}
             if("queue".equals(args.getString("mode"))){
                 NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){try{return newChunkedResponse(Response.Status.OK,"video/mp4",getContext().getAssets().open("stream-fixture.mp4"));}catch(Exception e){return newFixedLengthResponse("");}}};
                 fixture.start(5000,true);try{QueuePlaybackCheck.run(this,activity,token,"http://127.0.0.1:"+fixture.getListeningPort());}finally{fixture.stop();}

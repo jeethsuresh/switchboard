@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_TV_LISTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-feature android:name="android.software.leanback" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -27,6 +28,15 @@
         <activity android:name=".MultiViewActivity" android:exported="true" android:permission="android.permission.DUMP"
             android:taskAffinity="ca.jeeth.switchboard.multiview" android:launchMode="singleTask" android:resizeableActivity="true" android:screenOrientation="landscape" />
         <activity android:name=".ListingsPermissionActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@style/PermissionTheme" />
+        <service android:name=".ReceiverService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="TV sender and shared playlist receiver" />
+        </service>
+        <receiver android:name=".ReceiverService$Startup" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <service android:name=".RemoteGuardService" android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:label="Switchboard remote guard" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-enabled TV remote button mapping and Home routing" />
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>

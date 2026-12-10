@@ -6,7 +6,7 @@
   const requestId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
   const joined=()=>!!token&&!needsName;
   const key=()=>`switchboard-web:${tvId}`;
-  function save(){try{localStorage.setItem(key(),JSON.stringify({clientId,token,name}));return true;}catch{return false;}}
+  function save(){try{localStorage.removeItem(key());if(token)sessionStorage.setItem(key(),JSON.stringify({clientId,token,name}));else sessionStorage.removeItem(key());return true;}catch{return false;}}
   function message(text,error=false){$('message').textContent=text;$('message').classList.toggle('error',error);}
   function pairedUI(){
     $('pairing').hidden=joined();$('identity-panel').hidden=!joined();$('forget').hidden=!joined();
@@ -26,14 +26,14 @@
     try{const response=await fetch(path,{method:body?'POST':'GET',credentials:'omit',redirect:'error',cache:'no-store',signal:controller.signal,headers:{...(body?{'Content-Type':'application/json'}:{}),...(auth?{Authorization:`Bearer ${credential}`}:{})},...(body?{body:JSON.stringify(body)}:{})});
       const result=await response.json();if(!response.ok){if(response.status===401&&auth&&credential===token){unpair();message('Join this TV again with your name.',true);}const error=new Error(result.error||'The TV could not accept this request.');error.status=response.status;throw error;}
       document.body.classList.remove('offline');if(tvId)pairedUI();return result;
-    }catch(error){if(error instanceof TypeError||error.name==='AbortError'){document.body.classList.add('offline');pairedUI();throw new Error('TV unavailable. Open Streaming on the TV and stay on the same network.');}throw error;}
+    }catch(error){if(error instanceof TypeError||error.name==='AbortError'){document.body.classList.add('offline');pairedUI();throw new Error('TV unavailable. Check that the TV is online and connected to your network.');}throw error;}
     finally{clearTimeout(timeout);}
   }
   function schedule(){clearTimeout(timer);if(token&&!document.hidden)timer=setTimeout(refresh,2800+Math.random()*500);}
   async function refresh(){if(!token||checking)return;checking=true;const version=authVersion;
     try{const session=await api('/v1/session');if(version!==authVersion)return;const self=session.people.self;
       name=self.name;needsName=!!self.needsName;save();if(document.activeElement!==$('display-name'))$('display-name').value=name;
-      const current=session.status,labels={waiting:'Waiting for a video.',resolving:'Opening your video…',buffering:'Buffering…',playing:'Playing',paused:'Paused',ended:'Video finished.',error:'Playback failed.'};
+      const current=session.status,labels={waiting:'Waiting for a video.',pending:'Open Streaming on the TV to play the pending video.',resolving:'Opening your video…',buffering:'Buffering…',playing:'Playing',paused:'Paused',ended:'Video finished.',error:'Playback failed.'};
       const seconds=Math.max(0,Math.floor(Number(current.positionSeconds)||0)),position=['playing','paused'].includes(current.state)?current.live?' · Live':` · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`:'';
       $('playback').textContent=(labels[current.state]||'TV ready.')+position+(current.error?` ${current.error}`:'');$('current-title').textContent=current.title||current.url||'';$('current-sender').textContent=current.senderName?`From ${current.senderName}`:'';
       renderQueue(session.queue);renderLibrary(session.library);renderPeople(session.people);
@@ -44,7 +44,7 @@
   async function action(button,task){if(busy)return;busy=true;pairedUI();try{await task();}catch(error){message(error.message,true);}finally{busy=false;pairedUI();}}
   function command(path,body){return api(path,{...body,requestId:requestId()});}
   async function join(value){let result;try{result=await api('/v1/join',{clientId,name:value},!!token);}catch(error){if(error.status!==409)throw error;clientId=requestId();token='';result=await api('/v1/join',{clientId,name:value},false);}
-    if(result.id!==tvId)throw new Error('This TV changed. Scan the current QR code and reload.');token=result.token;name=result.name;needsName=false;authVersion++;$('name').value=name;$('display-name').value=name;message(save()?'Joined. This browser will remember your name and TV.':'Joined for this tab. Browser storage is unavailable.');pairedUI();await refresh();}
+    if(result.id!==tvId)throw new Error('This TV changed. Scan the current QR code and reload.');token=result.token;name=result.name;needsName=false;authVersion++;$('name').value=name;$('display-name').value=name;message(save()?'Joined for this session.':'Joined for this tab. Browser storage is unavailable.');pairedUI();await refresh();}
   $('pair-form').addEventListener('submit',event=>{event.preventDefault();action($('pair'),()=>join($('name').value.trim()));});
   $('profile-form').addEventListener('submit',event=>{event.preventDefault();action($('rename'),()=>join($('display-name').value.trim()));});
   $('send-form').addEventListener('submit',event=>{event.preventDefault();if(!joined()){message('Join with your name first.',true);return;}const enqueue=event.submitter===$('enqueue');
@@ -75,7 +75,7 @@
   }
   function handleLibrary(result){renderLibrary(result);if(result.playlist){selected=result.playlist.id;detail=result.playlist;renderDetail();}}
   function renderDetail(){$('playlist-detail').hidden=!detail||!selected;if(!detail||!selected)return;$('playlist-title').textContent=detail.name;if(document.activeElement!==$('playlist-rename'))$('playlist-rename').value=detail.name;renderRows($('playlist-videos'),detail.items,detail.revision,true);}
-  function renderPeople(people){const list=$('participants');list.replaceChildren();for(const person of people.participants){const row=document.createElement('li'),label=document.createElement('span'),presence=document.createElement('span');label.textContent=person.name+(person.id===people.self.id?' (you)':'');presence.className='presence';presence.textContent=person.active?'Here':'Saved';row.append(label,presence);list.append(row);}}
+  function renderPeople(people){const list=$('participants');list.replaceChildren();for(const person of people.participants){const row=document.createElement('li'),label=document.createElement('span'),presence=document.createElement('span');label.textContent=person.name+(person.id===people.self.id?' (you)':'');presence.className='presence';presence.textContent='Here';row.append(label,presence);list.append(row);}}
   $('library-form').addEventListener('submit',event=>{event.preventDefault();const button=event.submitter||$('create-playlist');action(button,async()=>{const value=$('playlist-name').value.trim();if(!value)throw new Error('Enter a playlist name.');handleLibrary(await command('/v1/playlists',{command:button===$('save-queue')?'save-queue':'create',name:value}));$('playlist-name').value='';$('destination').value=selected;$('destination').dispatchEvent(new Event('change'));message('Playlist saved.');await refresh();});});
   $('playlist-rename-form').addEventListener('submit',event=>{event.preventDefault();action($('rename-playlist'),async()=>{handleLibrary(await command('/v1/playlists',{command:'rename',playlistId:selected,revision:detail.revision,name:$('playlist-rename').value.trim()}));message('Playlist renamed.');});});
   for(const [id,kind]of [['play-playlist','play'],['append-playlist','append']])$(id).addEventListener('click',()=>action($(id),async()=>{handleLibrary(await command('/v1/playlists',{command:kind,playlistId:selected,revision:detail.revision}));message(kind==='play'?'Playing the playlist.':'Playlist added to up next.');await refresh();}));
@@ -85,9 +85,9 @@
   $('clear-queue').addEventListener('click',()=>{if(!joined()||!confirm('Remove all queued videos? Current playback will continue.'))return;action($('clear-queue'),async()=>{try{renderQueue(await command('/v1/queue',{command:'clear',revision:queue.revision}));message('Shared queue cleared.');}finally{await refresh();}});});
   $('refresh').addEventListener('click',refresh);
   $('forget').addEventListener('click',()=>action($('forget'),async()=>{try{await api('/v1/participants',{command:'leave'});}finally{unpair();message('You left this TV. Playback continues.');}}));
-  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});window.addEventListener('pagehide',()=>clearTimeout(timer));$('retry').addEventListener('click',connect);
+  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)refresh();});window.addEventListener('pagehide',()=>clearTimeout(timer));window.addEventListener('pageshow',event=>{if(event.persisted)refresh();});$('retry').addEventListener('click',connect);
   async function connect(){$('retry').hidden=true;try{const info=await api('/v1/info',null,false);if(info.protocol!==1||typeof info.id!=='string')throw new Error('This TV needs a newer version of Switchboard.');tvId=info.id;
-    try{const saved=JSON.parse(localStorage.getItem(key())||'{}');clientId=saved.clientId||'';token=saved.token||'';name=saved.name||'';}catch{}
+    try{const saved=JSON.parse(sessionStorage.getItem(key())||'{}');clientId=saved.clientId||'';token=saved.token||'';name=saved.name||'';}catch{}
     if(typeof clientId!=='string'||!/^[a-zA-Z0-9-]{8,80}$/.test(clientId))clientId=requestId();if(typeof token!=='string'||!/^[a-zA-Z0-9_-]{43}$/.test(token))token='';if(typeof name!=='string')name='';$('name').value=name;save();pairedUI();if(token)await refresh();
   }catch(error){$('connection').textContent='TV unavailable';$('retry').hidden=false;message(error.message,true);}}
   connect();

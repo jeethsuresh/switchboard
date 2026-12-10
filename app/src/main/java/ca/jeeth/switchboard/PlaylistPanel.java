@@ -17,30 +17,45 @@ final class PlaylistPanel extends LinearLayout {
     private final Host host;
     private final LinearLayout content;
     private final ScrollView scroll;
+    private final SenderCodeView senderCode;
+    private Runnable interaction = () -> {};
     private AlertDialog editor;
     void dismissDialogs(){if(editor!=null&&editor.isShowing())editor.dismiss();editor=null;}
     private String tab="queue",selected="",signature="",stamp="";
     PlaylistPanel(Context context,Host host){super(context);this.host=host;setOrientation(VERTICAL);setBackgroundColor(DashboardView.BG);setPadding(dp(18),dp(14),dp(18),dp(14));
         LinearLayout heading=row(this);text(heading,"PLAYLISTS",23);button(heading,"Close","close",host::closePanel);
         LinearLayout tabs=row(this);button(tabs,"Up next","tab:queue",()->select("queue"));button(tabs,"Saved","tab:saved",()->select("saved"));button(tabs,"People","tab:people",()->select("people"));
+        senderCode = new SenderCodeView(context);
+        LayoutParams qrLayout = new LayoutParams(dp(90), dp(90));
+        qrLayout.gravity = Gravity.CENTER_HORIZONTAL;
+        addView(senderCode, qrLayout);
         scroll=new ScrollView(context);content=new LinearLayout(context);content.setOrientation(VERTICAL);scroll.addView(content);addView(scroll,new LayoutParams(-1,0,1));setFocusable(true);
     }
+    void showSenderAddress(String address) { senderCode.showAddress(address); }
+    void setInteraction(Runnable interaction) { this.interaction = interaction; }
+
+    private void showEditor(AlertDialog dialog) {
+        editor = dialog;
+        dialog.setOnKeyListener((window, key, event) -> { interaction.run(); return false; });
+        dialog.show();
+    }
+
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout row(LinearLayout parent){LinearLayout row=new LinearLayout(getContext());row.setGravity(Gravity.CENTER_VERTICAL);parent.addView(row,new LayoutParams(-1,-2));return row;}
     private TextView text(LinearLayout parent,String value,int size){TextView label=new TextView(getContext());label.setText(value);label.setTextColor(DashboardView.WHITE);label.setTextSize(size);label.setPadding(0,dp(6),dp(8),dp(6));parent.addView(label,new LayoutParams(-2,-2));return label;}
     static Button styledButton(Context context,String label){Button b=new Button(context);b.setText(label);b.setAllCaps(false);b.setTextSize(15);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(18,8,18,8);
         StateListDrawable background=new StateListDrawable();for(boolean focused:new boolean[]{true,false}){GradientDrawable shape=new GradientDrawable();shape.setColor(focused?DashboardView.ACCENT:DashboardView.SURFACE);shape.setCornerRadius(12);background.addState(focused?new int[]{android.R.attr.state_focused}:new int[]{},shape);}b.setBackground(background);b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{android.R.attr.state_focused},new int[]{}},new int[]{DashboardView.MUTED,DashboardView.BG,DashboardView.WHITE}));return b;
     }
-    private Button button(LinearLayout parent,String label,String key,Runnable action){Button b=styledButton(getContext(),label);b.setTag(key);LayoutParams p=new LayoutParams(-2,dp(44));p.setMargins(0,dp(4),dp(7),dp(4));parent.addView(b,p);b.setOnClickListener(v->{try{action.run();refresh(true);}catch(Exception e){Toast.makeText(getContext(),e.getMessage()==null?"Could not update this playlist":e.getMessage(),Toast.LENGTH_LONG).show();refresh(false);}});return b;}
+    private Button button(LinearLayout parent,String label,String key,Runnable action){Button b=styledButton(getContext(),label);b.setTag(key);LayoutParams p=new LayoutParams(-2,dp(44));p.setMargins(0,dp(4),dp(7),dp(4));parent.addView(b,p);b.setOnClickListener(v->{try{interaction.run();action.run();refresh(true);}catch(Exception e){Toast.makeText(getContext(),e.getMessage()==null?"Could not update this playlist":e.getMessage(),Toast.LENGTH_LONG).show();refresh(false);}});return b;}
     private void select(String value){tab=value;selected="";signature="";refresh(true);}
     void open(String section){tab=section;selected="";signature="";refresh(true);post(()->{View target=findViewWithTag("tab:"+tab);if(target!=null)target.requestFocus();});}
     boolean back(){if(!selected.isEmpty()){selected="";signature="";refresh(true);return true;}return false;}
     String section(){return tab;}
     private void prompt(String title,String initial,java.util.function.Consumer<String> accept){EditText input=new EditText(getContext());input.setSingleLine(true);input.setText(initial);input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(60)});
-        AlertDialog dialog=new AlertDialog.Builder(getContext()).setTitle(title).setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{accept.accept(input.getText().toString());dialog.dismiss();signature="";refresh(true);}catch(Exception e){input.setError(e.getMessage());}}));editor=dialog;dialog.show();input.requestFocus();}
-    private void confirm(String title,Runnable action){editor=new AlertDialog.Builder(getContext()).setTitle(title).setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{try{action.run();signature="";refresh(true);}catch(Exception e){Toast.makeText(getContext(),e.getMessage(),Toast.LENGTH_LONG).show();}}).create();editor.show();}
+        AlertDialog dialog=new AlertDialog.Builder(getContext()).setTitle(title).setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{accept.accept(input.getText().toString());dialog.dismiss();signature="";refresh(true);}catch(Exception e){input.setError(e.getMessage());}}));showEditor(dialog);input.requestFocus();}
+    private void confirm(String title,Runnable action){showEditor(new AlertDialog.Builder(getContext()).setTitle(title).setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->{try{action.run();signature="";refresh(true);}catch(Exception e){Toast.makeText(getContext(),e.getMessage(),Toast.LENGTH_LONG).show();}}).create());}
     void refresh(boolean force){if(host.receiver()==null)return;try{
-        ReceiverServer server=host.receiver();String version=tab+selected+":"+(tab.equals("queue")?server.queueRevision():tab.equals("people")?server.participantRevision()+android.os.SystemClock.uptimeMillis()/5000:server.playlistRevision())+host.current().optString("url")+host.current().optString("state")+host.current().optString("title");
+        ReceiverServer server=host.receiver();String version=tab+selected+":"+(tab.equals("queue")?server.queueRevision():tab.equals("people")?server.participantRevision():server.playlistRevision())+host.current().optString("url")+host.current().optString("state")+host.current().optString("title");
         if(!force&&version.equals(stamp))return;stamp=version;
         JSONObject snapshot=tab.equals("queue")?host.receiver().queue():tab.equals("people")?host.receiver().participants():selected.isEmpty()?host.receiver().playlists():host.receiver().playlist(selected);
         String next=tab+selected+snapshot.toString()+host.current().optString("url")+host.current().optString("state")+host.current().optString("title");if(!force&&next.equals(signature))return;signature=next;
@@ -49,7 +64,7 @@ final class PlaylistPanel extends LinearLayout {
         if(key!=null)post(()->{View target=findViewWithTag(key);if(target!=null&&target.isEnabled())target.requestFocus();else{View fallback=findViewWithTag("tab:"+tab);if(fallback!=null)fallback.requestFocus();}scroll.scrollTo(0,y);});
     }catch(Exception stale){if(!selected.isEmpty()){selected="";signature="";refresh(true);}}}
     private void people(JSONObject snapshot){JSONArray people=snapshot.optJSONArray("participants");text(content,people.length()+" participants",18);
-        for(int i=0;i<people.length();i++){JSONObject p=people.optJSONObject(i);LinearLayout card=new LinearLayout(getContext());card.setOrientation(VERTICAL);content.addView(card);text(card,p.optString("name")+(p.optBoolean("active")?" · Here":" · Saved"),18);button(card,"Remove","person:"+p.optString("id"),()->confirm("Remove "+p.optString("name")+"?",()->host.receiver().removeParticipant(p.optString("id"))));}
+        for(int i=0;i<people.length();i++){JSONObject p=people.optJSONObject(i);LinearLayout card=new LinearLayout(getContext());card.setOrientation(VERTICAL);content.addView(card);text(card,p.optString("name"),18);button(card,"Remove","person:"+p.optString("id"),()->confirm("Remove "+p.optString("name")+"?",()->host.receiver().removeParticipant(p.optString("id"))));}
         if(people.length()>0)button(content,"Clear participants","people:clear",()->confirm("Remove all participants? They can rejoin with a name.",()->host.receiver().revoke()));
     }
     private void library(JSONObject snapshot){LinearLayout actions=row(content);button(actions,"New playlist","library:new",()->prompt("Playlist name","",name->host.receiver().ownerPlaylist(new JsonBody().put("command","create").put("name",name))));

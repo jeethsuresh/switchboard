@@ -13,6 +13,12 @@ final class PlaybackTracks {
     interface Host {ExoPlayer player();JSONObject info();void audio(String id);}
     private final Activity activity;private final Host host;
     private Button audioButton,ccButton;private AlertDialog dialog;
+    private Runnable interaction = () -> {};
+    void setInteraction(Runnable interaction){this.interaction=interaction;}
+    private void showDialog(){
+        dialog.setOnKeyListener((window, key, event) -> { interaction.run(); return false; });
+        dialog.show();
+    }
     private String audioLanguage="en",audioLabel="",textLanguage="en",textLabel="";
     String audioId="";private boolean captions;
     PlaybackTracks(Activity activity,Host host){this.activity=activity;this.host=host;}
@@ -40,8 +46,8 @@ final class PlaybackTracks {
         JSONArray external=text?null:host.info().optJSONArray("available_audio");
         if(external!=null&&external.length()>1){for(int i=0;i<external.length();i++){JSONObject f=external.optJSONObject(i);String id=f.optString("audioId");labels.add(f.optString("label",language(f.optString("language"))));if(selectedAudioId().equals(id))checked=labels.size()-1;actions.add(()->{audioId=id;audioLanguage=f.optString("language","en");audioLabel="";apply();host.audio(id);});}}
         else for(Tracks.Group g:p.getCurrentTracks().getGroups())if(g.getType()==type){Set<String> seen=new HashSet<>();for(int i=0;i<g.length;i++){if(!g.isTrackSupported(i))continue;Format f=g.getTrackFormat(i);String name=label(f);if(!seen.add(name))continue;final int index=i;labels.add(name);if(g.isTrackSelected(i)&&(!text||captions))checked=labels.size()-1;actions.add(()->{if(text){captions=true;textLanguage=f.language==null?"en":f.language;textLabel=f.label==null?"":f.label;}else{audioLanguage=f.language==null?"en":f.language;audioLabel=f.label==null?"":f.label;}apply();p.setTrackSelectionParameters(p.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(type,false).setOverrideForType(new TrackSelectionOverride(g.getMediaTrackGroup(),index)).build());});}}
-        if(labels.size()==1){dialog=new AlertDialog.Builder(activity).setTitle(text?"Captions":"Audio language").setMessage(text?"This video has no available captions.":"This video has one audio track. English is preferred whenever multiple languages are available.").setPositiveButton("Close",null).show();return;}
-        dialog=new AlertDialog.Builder(activity).setTitle(text?"Captions":"Audio language").setSingleChoiceItems(labels.toArray(new String[0]),checked,(d,which)->{if(host.player()==p){actions.get(which).run();refresh();}d.dismiss();}).setNegativeButton("Close",null).create();dialog.show();
+        if(labels.size()==1){dialog=new AlertDialog.Builder(activity).setTitle(text?"Captions":"Audio language").setMessage(text?"This video has no available captions.":"This video has one audio track. English is preferred whenever multiple languages are available.").setPositiveButton("Close",null).create();showDialog();return;}
+        dialog=new AlertDialog.Builder(activity).setTitle(text?"Captions":"Audio language").setSingleChoiceItems(labels.toArray(new String[0]),checked,(d,which)->{if(host.player()==p){actions.get(which).run();refresh();}d.dismiss();}).setNegativeButton("Close",null).create();showDialog();
     }
     void dismiss(){if(dialog!=null){dialog.dismiss();dialog=null;}}
 }

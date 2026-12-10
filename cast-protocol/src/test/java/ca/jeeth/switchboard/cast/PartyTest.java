@@ -15,13 +15,28 @@ public class PartyTest {
         String token=alice.getString("token");assertEquals("alice-browser",people.authenticate("Bearer "+token));assertEquals("Alice",people.name("alice-browser"));
         try{people.join(new JSONObject().put("clientId","alice-browser").put("name","Mallory"),null);fail();}catch(Participants.ExistingIdentity expected){}
         people.join(new JSONObject().put("clientId","alice-browser").put("name","Alice 2"),"alice-browser");
-        Participants restored=new Participants(storage);assertEquals("alice-browser",restored.authenticate("Bearer "+token));assertEquals("Alice 2",restored.name("alice-browser"));
-        restored.remove("alice-browser");assertNull(restored.authenticate("Bearer "+token));assertEquals(0,restored.snapshot(null).getJSONArray("participants").length());
+        assertEquals("Alice 2", people.name("alice-browser"));
+        assertNull(new Participants(storage).authenticate("Bearer " + token));
+        people.remove("alice-browser");
+        assertNull(people.authenticate("Bearer " + token));
+        assertEquals(0, people.snapshot(null).getJSONArray("participants").length());
+        assertFalse(disk.containsKey("participants"));
+        assertFalse(disk.containsKey("tokens"));
     }
-    @Test public void legacySessionsMigrateWithoutLosingTheirCredential(){
-        disk.put("tokens",new JSONObject().put("old-browser-id","old-secret").toString());Participants people=new Participants(storage);
-        assertEquals("old-browser-id",people.authenticate("Bearer old-secret"));assertTrue(people.snapshot("old-browser-id").getJSONObject("self").getBoolean("needsName"));
-        people.join(new JSONObject().put("clientId","old-browser-id").put("name","Returning guest"),"old-browser-id");assertEquals("Returning guest",new Participants(storage).name("old-browser-id"));
+    @Test public void legacySessionsAreClearedAndInactiveSessionsExpire() {
+        disk.put("tokens", new JSONObject().put("old-browser-id", "old-secret").toString());
+        disk.put("participants", "{\"old-browser-id\": {\"name\": \"Returning guest\"}}");
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong();
+        Participants people = new Participants(storage, now::get);
+        assertNull(people.authenticate("Bearer old-secret"));
+        assertEquals("", disk.get("tokens"));
+        assertEquals("", disk.get("participants"));
+        String token = people.join(new JSONObject().put("clientId", "new-browser").put("name", "Guest"), null).getString("token");
+        now.set(119999);
+        assertEquals("new-browser", people.authenticate("Bearer " + token));
+        now.addAndGet(120000);
+        assertEquals(0, people.snapshot(null).getJSONArray("participants").length());
+        assertNull(people.authenticate("Bearer " + token));
     }
     @Test public void participantCapacityAndNameBoundsKeepExistingSessionsUsable(){
         Participants people=new Participants(storage);for(int i=0;i<Participants.LIMIT;i++)people.join(new JSONObject().put("clientId","browser-"+i).put("name","Guest "+i),null);

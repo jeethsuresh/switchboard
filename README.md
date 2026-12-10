@@ -1,6 +1,6 @@
-# Switchboard TV 0.6.0
+# Switchboard TV 0.7.0
 
-Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Version 0.5.0 was installed and validated on the owner's Android 12 / API 31 TV. See [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md) for physical playback, controls and startup measurements. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Version 0.6.0 adds English-first audio, audio/CC selection and renewable stream extraction. Streaming adds an on-demand native media receiver. PiP is optional experimental code, parked outside the normal launcher flow.
+Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Version 0.5.0 was installed and validated on the owner's Android 12 / API 31 TV. See [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md) for physical playback, controls and startup measurements. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Version 0.6.0 adds English-first audio, audio/CC selection and renewable stream extraction. Version 0.7.0 keeps the sender available in the background and adds timed player controls. PiP is optional experimental code, parked outside the normal launcher flow.
 
 ## Streaming and sender apps
 
@@ -18,8 +18,7 @@ plays the next item when a video finishes. Livestreams continue until **Next**.
 
 **Playlists** on Home opens saved named lists, the shared queue, and participants.
 During playback, the **Playlists** button opens the same manager in a side drawer
-without interrupting the video. Videos show their sender’s name. The TV and web
-sender offer **−10 s / +10 s** controls for seekable media.
+without interrupting the video. Videos show their sender’s name. The player shows its sender QR below the scrubber and puts **Playlists** next to the settings wheel. The controls and open drawer dismiss after three seconds of inactivity.
 
 ## Home and quick controls
 
@@ -31,7 +30,7 @@ Home starts at the center. One press in each direction reaches:
 * **Up twice:** a horizontal **Continue Watching** row above Recent app. Use Left / Right to browse published shows and OK to resume; Down returns to Recent app.
 * **Down:** **Playlists**, then Down again for **Settings**, including All apps, input/AirPlay/CEC shortcuts, remote mappings and the parked experiments.
 
-Tap Home to return here. Hold the physical Home button for about half a second to open **Quick controls** above the current app or HDMI input. It uses the same directional layout and cached app icons. Back closes it and returns to the underlying screen. Opening an app or input from it intentionally switches to that selection. The owner verified overlay opening and Back behavior on the physical TV.
+Tap Home to return here. Hold the physical Home button for about half a second to open **Quick controls** above the current app or HDMI input. It uses the same directional layout and cached app icons. Back closes it and returns to the underlying screen. It also closes after three seconds without a remote key press. Opening an app or input from it intentionally switches to that selection. The owner verified overlay opening and Back behavior on the physical TV.
 
 Hold OK on an app to rename, hide/show, or move it to a chosen position. Moving switches the grid to Custom order. Settings → App grid order returns to Recently used ordering or clears Switchboard's local app history. All apps includes hidden shortcuts and unavailable archived placeholders; those placeholders show a dialog instead of opening an installation page.
 

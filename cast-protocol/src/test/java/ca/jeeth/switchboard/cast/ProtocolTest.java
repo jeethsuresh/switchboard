@@ -41,8 +41,8 @@ public class ProtocolTest {
         assertEquals(200,call("/v1/status",null,token,null).statusCode());
         receiver.revoke();assertEquals(401,call("/v1/play",play,token,null).statusCode());
     }
-    @Test public void stableIdentityAndTokensSurviveRestart() throws Exception {
-        String token=pair(),id=receiver.id;stop();start();assertEquals(id,receiver.id);assertEquals(200,call("/v1/status",null,token,null).statusCode());
+    @Test public void tvIdentitySurvivesRestartWithoutParticipantTokens() throws Exception {
+        String token=pair(),id=receiver.id;stop();start();assertEquals(id,receiver.id);assertEquals(401,call("/v1/status",null,token,null).statusCode());
     }
     @Test public void rejectsUnsafeUrlsHeadersCommandsAndOversizedBodies() throws Exception {
         String token=pair();

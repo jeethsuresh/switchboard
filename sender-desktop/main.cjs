@@ -73,7 +73,15 @@ app.whenReady().then(() => {
         catch(error) { if(error.status!==409)throw error;config.clientId=randomUUID();response=await request(target,'/v1/join',{name:String(value.name).trim(),clientId:config.clientId}); }
         config.name=response.name;config.target=target;config.token=response.token;config.tvId=response.id;save();return true;
       }
-      case 'forget': config={clientId:config.clientId};save();return true;
+      case 'forget': {
+        const {target,token,clientId}=config;
+        config={clientId};save();
+        if(target && token) {
+          try { await request(target,'/v1/participants',{command:'leave'},token); }
+          catch { /* The TV expires disconnected sessions. */ }
+        }
+        return true;
+      }
       case 'send': {
         requirePair();const url=mediaUrl(value);const result=await request(config.target,'/v1/play',playBody(url),config.token);
         config.source=url;save();return result;
