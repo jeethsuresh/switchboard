@@ -21,6 +21,11 @@ public final class StreamingProbe extends Instrumentation {
         HttpURLConnection c=(HttpURLConnection)new URL("http://127.0.0.1:8787"+path).openConnection();c.setConnectTimeout(5000);c.setReadTimeout(5000);c.setRequestMethod("POST");c.setRequestProperty("Content-Type","application/json");if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);byte[] data=body.toString().getBytes("UTF-8");c.setFixedLengthStreamingMode(data.length);c.setDoOutput(true);try{try(OutputStream out=c.getOutputStream()){out.write(data);}if(c.getResponseCode()/100!=2)throw new AssertionError("HTTP "+c.getResponseCode());ByteArrayOutputStream out=new ByteArrayOutputStream();try(InputStream in=c.getInputStream()){byte[] b=new byte[1024];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}return new JSONObject(out.toString("UTF-8"));}finally{c.disconnect();}
     }
     private void check(boolean value,String why){if(!value)throw new AssertionError(why);}
+    private void progress(String message) {
+        Bundle update = new Bundle();
+        update.putString("check", message);
+        sendStatus(1, update);
+    }
     private void awaitSender() throws Exception {
         long deadline=SystemClock.uptimeMillis()+10000;
         do {
@@ -30,8 +35,10 @@ public final class StreamingProbe extends Instrumentation {
         throw new AssertionError("Sender is unavailable outside Streaming");
     }
     @Override public void onStart(){new Thread(()->{Bundle result=new Bundle();Activity activity=null;NanoHTTPD fixture=null;try{
+        progress("Finite CDN ranges");
         RangeDataSourceCheck.run();
         fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){try{InputStream in=getContext().getAssets().open("stream-fixture.mp4");return newChunkedResponse(Response.Status.OK,"video/mp4",in);}catch(Exception e){return newFixedLengthResponse(Response.Status.NOT_FOUND,"text/plain","");}}};fixture.start(5000,true);
+        progress("Start sender from Home");
         MainActivity home=(MainActivity)startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
         awaitSender();
         String token=post("/v1/pair",new JSONObject().put("name","Fixture tester").put("clientId",java.util.UUID.randomUUID().toString()),null).getString("token");
@@ -47,8 +54,10 @@ public final class StreamingProbe extends Instrumentation {
         check(played,"Native local MP4 playback did not advance");
         post("/v1/control",new JSONObject().put("requestId","probe-pause").put("command","pause"),token);Thread.sleep(300);runOnMainSync(()->check(!current.get().getPlayWhenReady(),"Pause was ignored"));
         post("/v1/control",new JSONObject().put("requestId","probe-stop").put("command","stop"),token);Thread.sleep(300);runOnMainSync(()->{try{check(field(target,"player")==null,"Stop retained player");}catch(Exception e){throw new RuntimeException(e);}});
+        progress("HLS playback, audio, captions, and grant renewal");
         HlsPlaybackCheck.run(this,(StreamingActivity)target);
         QueuePlaybackCheck.run(this,(StreamingActivity)target,token,"http://127.0.0.1:"+fixture.getListeningPort());
+        progress("TV overlay, controller focus, and playlists");
         activity=TvInterfaceCheck.run(this,(StreamingActivity)target);Activity endTarget=activity;
         runOnMainSync(endTarget::finish);waitForIdleSync();
         long exitDeadline=SystemClock.uptimeMillis()+5000;AtomicReference<Boolean> destroyed=new AtomicReference<>(false);

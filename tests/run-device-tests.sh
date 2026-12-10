@@ -26,7 +26,10 @@ trap collect_artifacts EXIT
 task_failed=0
 for task_runner in ca.jeeth.switchboard.test/ca.jeeth.switchboard.StreamingProbe ca.jeeth.switchboard.sender.test/ca.jeeth.switchboard.sender.SenderProbe; do
     task_log="$task_root/device-results/${task_runner##*/}.log"
-    "$task_adb" shell am instrument -w "$task_runner" | tee "$task_log"
+    if ! timeout 240s "$task_adb" shell am instrument -w "$task_runner" | tee "$task_log"; then
+        task_failed=1
+        continue
+    fi
     if grep -q 'INSTRUMENTATION_RESULT: failure=' "$task_log" || ! grep -q 'INSTRUMENTATION_CODE: -1' "$task_log"; then
         task_failed=1
     fi
