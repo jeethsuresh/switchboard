@@ -90,11 +90,11 @@ final class TvInterfaceCheck {
             check(quality.isShown() && quality.isEnabled() && quality.requestFocus(), "YouTube quality must take focus");
             return null;
         });
+        // Finish the drawer's focus/layout pass before delivering the OK key.
+        probe.waitForIdleSync();
         probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        AlertDialog dialog = awaitQualityDialog(choice);
         main(() -> {
-            PlaybackTracks tracks = (PlaybackTracks) field(activity, "tracks");
-            AlertDialog dialog = (AlertDialog) field(tracks, "dialog");
-            check(dialog != null && dialog.isShowing(), "Quality should open a resolution picker");
             ListView options = dialog.getListView();
             for (int i = 0; i < options.getCount(); i++) {
                 if (choice.equals(options.getItemAtPosition(i))) {
@@ -104,6 +104,20 @@ final class TvInterfaceCheck {
             }
             throw new AssertionError("Missing quality " + choice);
         });
+    }
+
+    private AlertDialog awaitQualityDialog(String choice) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + 1500;
+        while (SystemClock.uptimeMillis() < deadline) {
+            AlertDialog dialog = main(() -> {
+                PlaybackTracks tracks = (PlaybackTracks) field(activity, "tracks");
+                AlertDialog candidate = (AlertDialog) field(tracks, "dialog");
+                return candidate != null && candidate.isShowing() ? candidate : null;
+            });
+            if (dialog != null) return dialog;
+            Thread.sleep(30);
+        }
+        throw new AssertionError("Remote OK did not open the quality picker for " + choice);
     }
 
     private void awaitQuality(int height, ExoPlayer original) throws Exception {
