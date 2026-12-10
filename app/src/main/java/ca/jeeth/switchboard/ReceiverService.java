@@ -38,6 +38,12 @@ public final class ReceiverService extends Service {
         }
     }
 
+    static void startFromGuard(RemoteGuardService guard) {
+        // The user-enabled guard can host the sender on TVs that suppress boot broadcasts.
+        host(guard).listen();
+        start(guard);
+    }
+
     static void onRemoteInteraction() {
         if (host != null && host.player != null) host.player.notePlaybackInteraction();
     }

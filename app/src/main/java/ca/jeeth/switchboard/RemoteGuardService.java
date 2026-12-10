@@ -56,6 +56,7 @@ public final class RemoteGuardService extends AccessibilityService {
             .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
             .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE).build();
         try{if(Build.VERSION.SDK_INT>=34)startForeground(21,notification,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(21,notification);}catch(RuntimeException unavailable){/* Accessibility binding remains useful on restricted firmware. */}
+        ReceiverService.startFromGuard(this);
     }
     @Override protected boolean onKeyEvent(KeyEvent event){
         if (overlay != null && overlay.isShowing()) overlayTimeout.reset();

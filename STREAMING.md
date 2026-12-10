@@ -9,7 +9,7 @@ Open **Streaming** beneath HDMI 3 (Left from the center → Down twice). The TV 
 3. Choose your display name and select **Join TV**. There are no PIN codes. The browser remembers its own identity; the QR contains only the address.
 4. Paste a YouTube video, YouTube livestream, Twitch channel/VOD, direct media URL, or supported web page URL and select **Send to TV**. −10 s/+10 s, Pause/Play/Stop/Next and current playback status are available on the page.
 
-The sender is served directly by the TV. A foreground service starts from Home and after Android boots or updates the app. Sending a video can open Streaming through the enabled Switchboard remote guard. If Android blocks the background launch, open the pending video from the Switchboard sender notification. The QR updates with the TV’s address. Availability requires an active TV network connection.
+The sender is served directly by the TV. A foreground service starts from Home, when the remote guard connects, and on Android’s startup and update broadcasts. Sending a video can open Streaming through the enabled Switchboard remote guard. If Android blocks the background launch, open the pending video from the Switchboard sender notification. The QR updates with the TV’s address. Availability requires an active TV network connection.
 
 Participants exist in memory while joined. **Leave this TV** removes the session and revokes its token immediately. Closing or disconnecting a sender ends its session after two minutes without an authenticated request. Restarting the receiver clears all sessions. The queue and saved playlists stay on the TV and retain the sender name used when a video was added. The browser keeps its active token in tab session storage so reloading the page within a session works.
 
