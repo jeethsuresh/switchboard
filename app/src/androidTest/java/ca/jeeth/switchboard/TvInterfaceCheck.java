@@ -40,7 +40,7 @@ final class TvInterfaceCheck {
     private void waitReady()throws Exception{long until=SystemClock.uptimeMillis()+15000;while(SystemClock.uptimeMillis()<until){if(main(()->{ExoPlayer p=player();if(p==null)return false;p.setVolume(0);return p.getPlaybackState()==Player.STATE_READY&&p.getVideoDecoderCounters()!=null&&p.getVideoDecoderCounters().renderedOutputBufferCount>0;}))return;Thread.sleep(30);}throw new AssertionError("Native fixture did not decode with seek controls ready");}
     private void editDialog(String value,boolean save)throws Exception{main(()->{AlertDialog dialog=(AlertDialog)field(panel(),"editor");check(dialog!=null&&dialog.isShowing(),"Native editor not shown");View focus=dialog.getWindow().getDecorView().findFocus();check(focus instanceof EditText,"Name editor lacks input focus");((EditText)focus).setText(value);dialog.getButton(save?AlertDialog.BUTTON_POSITIVE:AlertDialog.BUTTON_NEGATIVE).performClick();return null;});Thread.sleep(150);}
     private void capture(String name)throws Exception{android.graphics.Bitmap shot=probe.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).takeScreenshot();check(shot!=null,"Screenshot unavailable");try(OutputStream out=new FileOutputStream(new File(probe.getTargetContext().getFilesDir(),name))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}finally{shot.recycle();}}
-    private StreamingActivity execute()throws Exception{
+    private StreamingActivity execute(MainActivity existingHome)throws Exception{
         // The CI phone emulator starts in touch mode; TV remotes use focus mode.
         probe.setInTouchMode(false);probe.waitForIdleSync();
         NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){try{return newChunkedResponse(Response.Status.OK,"video/mp4",probe.getContext().getAssets().open("controls-fixture.mp4"));}catch(Exception e){return newFixedLengthResponse("");}}};fixture.start(5000,true);
@@ -83,7 +83,12 @@ final class TvInterfaceCheck {
             JSONArray videos=receiver().playlist(playlistId).getJSONArray("items");String second=videos.getJSONObject(1).getString("id");click("video:"+second+":up");check(receiver().playlist(playlistId).getJSONArray("items").getJSONObject(0).getString("id").equals(second),"Drawer reordering failed");
             main(()->{activity.onBackPressed();activity.onBackPressed();return null;});check(main(()->panel().getVisibility()==View.GONE&&player()==original&&!player().getPlayWhenReady()),"Managing paused media must not resume it");
             main(()->{activity.finish();return null;});probe.waitForIdleSync();Thread.sleep(200);
-            MainActivity home=(MainActivity)probe.startActivitySync(new Intent(probe.getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));probe.waitForIdleSync();
+            // The Home-origin probe already has a singleTask MainActivity below Streaming.
+            // startActivitySync waits for a new instance and would hang when Android reuses it.
+            MainActivity home = existingHome != null ? existingHome
+                : (MainActivity) probe.startActivitySync(new Intent(probe.getTargetContext(), MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            probe.waitForIdleSync();
             Instrumentation.ActivityMonitor monitor=probe.addMonitor(StreamingActivity.class.getName(),null,false);
             main(()->{Object dashboard=field(home,"dashboard");Map<?,?> cards=(Map<?,?>)field(dashboard,"cards");View playlists=(View)cards.get(HomeNavigation.PLAYLISTS);check(playlists!=null,"Home needs a Playlists entry");playlists.performClick();return null;});
             Activity opened=monitor.waitForActivityWithTimeout(10000);probe.removeMonitor(monitor);check(opened instanceof StreamingActivity,"Home Playlists did not open its manager");activity=(StreamingActivity)opened;probe.waitForIdleSync();
@@ -98,5 +103,8 @@ final class TvInterfaceCheck {
             fixture.stop();
         }
     }
-    static StreamingActivity run(Instrumentation probe,StreamingActivity activity)throws Exception{return new TvInterfaceCheck(probe,activity).execute();}
+    static StreamingActivity run(Instrumentation probe,StreamingActivity activity)throws Exception{return run(probe,activity,null);}
+    static StreamingActivity run(Instrumentation probe, StreamingActivity activity, MainActivity home) throws Exception {
+        return new TvInterfaceCheck(probe,activity).execute(home);
+    }
 }

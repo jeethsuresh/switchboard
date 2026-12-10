@@ -58,7 +58,7 @@ public final class StreamingProbe extends Instrumentation {
         HlsPlaybackCheck.run(this,(StreamingActivity)target);
         QueuePlaybackCheck.run(this,(StreamingActivity)target,token,"http://127.0.0.1:"+fixture.getListeningPort());
         progress("TV overlay, controller focus, and playlists");
-        activity=TvInterfaceCheck.run(this,(StreamingActivity)target);Activity endTarget=activity;
+        activity=TvInterfaceCheck.run(this,(StreamingActivity)target,home);Activity endTarget=activity;
         runOnMainSync(endTarget::finish);waitForIdleSync();
         long exitDeadline=SystemClock.uptimeMillis()+5000;AtomicReference<Boolean> destroyed=new AtomicReference<>(false);
         while(SystemClock.uptimeMillis()<exitDeadline){runOnMainSync(()->destroyed.set(endTarget.isDestroyed()));if(destroyed.get())break;Thread.sleep(100);}
