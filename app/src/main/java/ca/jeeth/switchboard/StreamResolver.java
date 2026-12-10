@@ -83,7 +83,7 @@ final class StreamResolver {
         JSONArray choices=new JSONArray();JSONObject english=null;for(Map.Entry<String,JSONObject> e:best.entrySet()){JSONObject f=new JSONObject(e.getValue().toString());String language=f.optString("language","und");String label=Locale.forLanguageTag(language).getDisplayName(Locale.ENGLISH);if(label.isEmpty())label="Original audio";if(e.getKey().endsWith("/description"))label+=" (audio description)";else if(e.getKey().endsWith("/original"))label+=" (original)";f.put("audioId",f.optString("format_id")).put("label",label);choices.put(f);if((language.equals("en")||language.startsWith("en-"))&&!e.getKey().endsWith("/description")&&(english==null||e.getKey().endsWith("/original")))english=f;}
         if(choices.length()>0){info.put("available_audio",choices);if(english!=null)selected.put(audioIndex,english);else original.put("audioId",original.optString("format_id"));}
     }
-    private static void videoChoices(JSONObject info) throws Exception {
+    static void videoChoices(JSONObject info) throws JSONException {
         if (!YoutubeQuality.applies(info) || info.has("available_video")) return;
         JSONArray formats = info.optJSONArray("formats");
         if (formats == null) return;
@@ -104,7 +104,17 @@ final class StreamResolver {
             if (previous == null || videoScore(format) > videoScore(previous)) byHeight.put(height, format);
         }
         if (baseline.optInt("height") > 0) byHeight.put(baseline.optInt("height"), baseline);
-        if (byHeight.size() > 1) info.put("available_video", new JSONArray(byHeight.values()));
+        if (byHeight.size() <= 1) return;
+
+        JSONArray choices = new JSONArray();
+        for (JSONObject format : byHeight.values()) {
+            JSONObject media = new JSONObject();
+            for (String field : new String[]{"height", "url", "protocol", "http_headers", "filesize", "downloader_options"}) {
+                if (format.has(field)) media.put(field, format.get(field));
+            }
+            choices.put(media);
+        }
+        info.put("available_video", choices);
     }
 
     private static boolean progressive(JSONObject format) {

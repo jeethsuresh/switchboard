@@ -48,10 +48,13 @@ final class TvInterfaceCheck {
 
             // Use local video files in the same result shape as the YouTube extractor.
             StreamResolver.Result original = (StreamResolver.Result) field(activity, "currentResult");
-            JSONObject high = new JSONObject().put("url", base + "/controls.mp4").put("height", 180);
-            JSONObject low = new JSONObject().put("url", base + "/quality-low.mp4").put("height", 90);
+            JSONObject high = youtubeFormat(base + "/controls.mp4", 320, 180);
+            JSONObject low = youtubeFormat(base + "/quality-low.mp4", 160, 90);
             JSONObject info = new JSONObject(high.toString()).put("extractor_key", "Youtube")
-                .put("available_video", new JSONArray().put(low).put(high));
+                .put("formats", new JSONArray().put(low).put(high));
+            StreamResolver.videoChoices(info);
+            check(YoutubeQuality.options(new JSONObject(info.toString())).size() == 2,
+                "The YouTube fallback must retain both playable resolutions in its cacheable metadata");
             Field result = StreamingActivity.class.getDeclaredField("currentResult");
             result.setAccessible(true);
             result.set(activity, new StreamResolver.Result(info, original.source, original.segments, original.sponsorAvailable));
@@ -68,6 +71,11 @@ final class TvInterfaceCheck {
             if (((View) field(activity, "settingsDrawer")).isShown()) activity.onBackPressed();
             return null;
         });
+    }
+
+    private JSONObject youtubeFormat(String url, int width, int height) throws JSONException {
+        return new JSONObject().put("url", url).put("height", height).put("width", width)
+            .put("protocol", "http").put("vcodec", "avc1.42001e").put("acodec", "mp4a.40.2");
     }
 
     private void selectQuality(String choice) throws Exception {
