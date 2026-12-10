@@ -97,7 +97,12 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         nowPlaying=new TextView(this);nowPlaying.setTextColor(DashboardView.WHITE);nowPlaying.setTextSize(15);nowPlaying.setGravity(Gravity.CENTER);nowPlaying.setMaxLines(1);nowPlaying.setEllipsize(android.text.TextUtils.TruncateAt.END);nowPlaying.setPadding(dp(12),dp(4),dp(12),dp(4));nowPlaying.setBackgroundColor(0xdd0c1215);
         root.addView(nowPlaying,new FrameLayout.LayoutParams(-1,dp(36),Gravity.TOP));nowPlaying.setVisibility(View.GONE);
         playerCode=playerView.findViewById(R.id.player_sender_code);
-        tracks=new PlaybackTracks(this,new PlaybackTracks.Host(){public ExoPlayer player(){return player;}public JSONObject info(){return currentResult==null?new JsonBody():currentResult.info;}public void audio(String id){switchAudio(id);}});
+        tracks = new PlaybackTracks(this, new PlaybackTracks.Host() {
+            @Override public ExoPlayer player() { return player; }
+            @Override public JSONObject info() { return currentResult == null ? new JsonBody() : currentResult.info; }
+            @Override public void audio(String id) { switchAudio(id); }
+            @Override public boolean replaceVideo(int height) { return replaceProgressiveTracks(tracks.audioId, height); }
+        });
         tracks.setInteraction(this::notePlaybackInteraction);
         setupSettingsDrawer();
 
@@ -136,9 +141,11 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         label(settingsDrawer, "Playback settings", 23);
         Button audio = settingsAction("Audio language", tracks::showAudio);
         Button captions = settingsAction("CC", tracks::showCaptions);
+        Button quality = settingsAction("Video quality", tracks::showQuality);
+        quality.setVisibility(View.GONE);
         Button speed = settingsAction("Playback speed", tracks::showSpeed);
         settingsAction("Close", this::closeSettings);
-        tracks.buttons(audio, captions, speed);
+        tracks.buttons(audio, captions, speed, quality);
         int width = Math.min(dp(340), getResources().getDisplayMetrics().widthPixels * 3 / 5);
         root.addView(settingsDrawer, new FrameLayout.LayoutParams(width, -1, Gravity.RIGHT));
         settingsDrawer.setVisibility(View.GONE);
@@ -274,7 +281,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     }
     private void resolveCurrent(boolean renewal,boolean full,long resume,boolean playWhenReady,boolean wasLive,long liveOffset,long programTime){
         final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
-        JsonBody request=new JsonBody(currentRequest).put("_refresh",renewal).put("_audioId",tracks.audioId);if(full)request.put("_fullExtractor",true);if(renewal&&request.has("pageUrl"))request.remove("mime");
+        JsonBody request=new JsonBody(currentRequest).put("_refresh",renewal).put("_audioId",tracks.audioId).put("_videoHeight", tracks.videoHeight());if(full)request.put("_fullExtractor",true);if(renewal&&request.has("pageUrl"))request.remove("mime");
         resolving=resolver.submit(()->{try{StreamResolver.Result result=StreamResolver.resolve(getApplicationContext(),request,job);main.post(()->{if(!active||generation!=version)return;
             refreshing=false;currentResult=result;resolutionMethod=result.info.optString("_resolver","direct");currentTitle=result.info.optString("title",currentTitle);nowPlaying.setText("From "+currentSender+" · "+currentTitle);segments=result.segments;
             if(player==null){player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();playerView.setPlayer(player);listen(player);}
@@ -304,7 +311,8 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     private void listen(ExoPlayer current){current.addListener(new Player.Listener(){
         private boolean ended;
         public void onRenderedFirstFrame(){if(player==current&&firstFrameMs==0)firstFrameMs=SystemClock.elapsedRealtime()-openingStarted;}
-        public void onTracksChanged(Tracks changed){if(player==current)tracks.refresh();}
+        public void onTracksChanged(Tracks changed){if(player==current)tracks.onTracksChanged();}
+        public void onVideoSizeChanged(VideoSize size){if(player==current)tracks.refresh();}
         public void onPlayerError(PlaybackException e){if(player!=current||refreshing)return;
             boolean network=StreamLoadPolicy.expired(e)||e.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED||e.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT||e.errorCode==PlaybackException.ERROR_CODE_IO_UNSPECIFIED||e.errorCode==PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS||e.errorCode==PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
             if(network)recover(false);
@@ -323,8 +331,27 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         cancelResolve();refreshing=true;renewals++;healthySince=0;state="renewing";error="";StreamResolver.invalidate(currentUrl);tracks.dismiss();final int version=generation;
         main.postDelayed(()->{if(active&&generation==version&&refreshing)resolveCurrent(true,full,resume,playing,wasLive,offset,atTime);},recoveryAttempts==1?0:1000);
     }
-    private void switchAudio(String id){if(player==null||currentResult==null||refreshing)return;JSONArray alternatives=currentResult.info.optJSONArray("available_audio");if(alternatives==null||alternatives.length()<2)return;
-        try{long at=player.getCurrentPosition();boolean playing=player.getPlayWhenReady();tracks.apply();player.setMediaSource(StreamResolver.media(this,currentResult.info,currentRequest,id),at);player.prepare();player.setPlayWhenReady(playing);}catch(Exception unavailable){Toast.makeText(this,"This audio track is unavailable",Toast.LENGTH_LONG).show();}
+    private void switchAudio(String id) {
+        if (currentResult == null) return;
+        JSONArray alternatives = currentResult.info.optJSONArray("available_audio");
+        if (alternatives == null || alternatives.length() < 2) return;
+        if (!replaceProgressiveTracks(id, tracks.videoHeight())) {
+            Toast.makeText(this, "Could not switch to that audio track", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private boolean replaceProgressiveTracks(String audioId, int videoHeight) {
+        if (player == null || currentResult == null || refreshing) return false;
+        try {
+            androidx.media3.exoplayer.source.MediaSource source =
+                StreamResolver.media(this, currentResult.info, currentRequest, audioId, videoHeight);
+            long position = player.getCurrentPosition();
+            player.setMediaSource(source, position);
+            player.prepare();
+            return true;
+        } catch (Exception unavailable) {
+            return false;
+        }
     }
     private void failed(String message){refreshing=false;tracks.dismiss();releasePlayer();panelSize();error=message;state="error";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText(message);if(playlistPanel.getVisibility()!=View.VISIBLE)revoke.requestFocus();}
     private void releasePlayer(){if(player!=null){ExoPlayer old=player;player=null;playerView.setPlayer(null);old.release();}position=0;duration=0;seekable=false;live=false;controlsTimeout.cancel();if(settingsDrawer!=null)settingsDrawer.setVisibility(View.GONE);if(nowPlaying!=null)nowPlaying.setVisibility(View.GONE);}

@@ -40,10 +40,85 @@ final class TvInterfaceCheck {
     private void waitReady()throws Exception{long until=SystemClock.uptimeMillis()+15000;while(SystemClock.uptimeMillis()<until){if(main(()->{ExoPlayer p=player();if(p==null)return false;p.setVolume(0);return p.getPlaybackState()==Player.STATE_READY&&p.getVideoDecoderCounters()!=null&&p.getVideoDecoderCounters().renderedOutputBufferCount>0;}))return;Thread.sleep(30);}throw new AssertionError("Native fixture did not decode with seek controls ready");}
     private void editDialog(String value,boolean save)throws Exception{main(()->{AlertDialog dialog=(AlertDialog)field(panel(),"editor");check(dialog!=null&&dialog.isShowing(),"Native editor not shown");View focus=dialog.getWindow().getDecorView().findFocus();check(focus instanceof EditText,"Name editor lacks input focus");((EditText)focus).setText(value);dialog.getButton(save?AlertDialog.BUTTON_POSITIVE:AlertDialog.BUTTON_NEGATIVE).performClick();return null;});Thread.sleep(150);}
     private void capture(String name)throws Exception{android.graphics.Bitmap shot=probe.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).takeScreenshot();check(shot!=null,"Screenshot unavailable");try(OutputStream out=new FileOutputStream(new File(probe.getTargetContext().getFilesDir(),name))){shot.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}finally{shot.recycle();}}
+    private void verifyQuality(String base) throws Exception {
+        main(() -> {
+            PlaybackTracks tracks = (PlaybackTracks) field(activity, "tracks");
+            Button quality = (Button) field(tracks, "qualityButton");
+            check(quality.getVisibility() == View.GONE, "The quality picker should be hidden for a generic video");
+
+            // Use local video files in the same result shape as the YouTube extractor.
+            StreamResolver.Result original = (StreamResolver.Result) field(activity, "currentResult");
+            JSONObject high = new JSONObject().put("url", base + "/controls.mp4").put("height", 180);
+            JSONObject low = new JSONObject().put("url", base + "/quality-low.mp4").put("height", 90);
+            JSONObject info = new JSONObject(high.toString()).put("extractor_key", "Youtube")
+                .put("available_video", new JSONArray().put(low).put(high));
+            Field result = StreamingActivity.class.getDeclaredField("currentResult");
+            result.setAccessible(true);
+            result.set(activity, new StreamResolver.Result(info, original.source, original.segments, original.sponsorAvailable));
+            player().setPlaybackSpeed(1.25f);
+            return null;
+        });
+        ExoPlayer original = main(this::player);
+        selectQuality("90p");
+        awaitQuality(90, original);
+        selectQuality("Auto");
+        awaitQuality(180, original);
+        main(() -> {
+            player().setPlaybackSpeed(1f);
+            if (((View) field(activity, "settingsDrawer")).isShown()) activity.onBackPressed();
+            return null;
+        });
+    }
+
+    private void selectQuality(String choice) throws Exception {
+        main(() -> {
+            View drawer = (View) field(activity, "settingsDrawer");
+            if (!drawer.isShown()) {
+                controller().showController();
+                ((View) field(activity, "settingsButton")).performClick();
+            }
+            PlaybackTracks tracks = (PlaybackTracks) field(activity, "tracks");
+            View quality = (View) field(tracks, "qualityButton");
+            check(quality.isShown() && quality.isEnabled() && quality.requestFocus(), "YouTube quality must take focus");
+            return null;
+        });
+        probe.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+        main(() -> {
+            PlaybackTracks tracks = (PlaybackTracks) field(activity, "tracks");
+            AlertDialog dialog = (AlertDialog) field(tracks, "dialog");
+            check(dialog != null && dialog.isShowing(), "Quality should open a resolution picker");
+            ListView options = dialog.getListView();
+            for (int i = 0; i < options.getCount(); i++) {
+                if (choice.equals(options.getItemAtPosition(i))) {
+                    options.performItemClick(null, i, options.getItemIdAtPosition(i));
+                    return null;
+                }
+            }
+            throw new AssertionError("Missing quality " + choice);
+        });
+    }
+
+    private void awaitQuality(int height, ExoPlayer original) throws Exception {
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (main(() -> player().getPlaybackState() == Player.STATE_READY
+                    && player().getVideoSize().height == height)) {
+                check(main(() -> player() == original
+                    && !player().getPlayWhenReady()
+                    && Math.abs(player().getCurrentPosition() - 12000) < 500
+                    && player().getPlaybackParameters().speed == 1.25f),
+                    "Changing quality must preserve player, position, pause and speed");
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Video did not switch to " + height + "p");
+    }
+
     private StreamingActivity execute(MainActivity existingHome)throws Exception{
         // The CI phone emulator starts in touch mode; TV remotes use focus mode.
         probe.setInTouchMode(false);probe.waitForIdleSync();
-        NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){try{return newChunkedResponse(Response.Status.OK,"video/mp4",probe.getContext().getAssets().open("controls-fixture.mp4"));}catch(Exception e){return newFixedLengthResponse("");}}};fixture.start(5000,true);
+        NanoHTTPD fixture=new NanoHTTPD(0){public Response serve(IHTTPSession s){try{return newChunkedResponse(Response.Status.OK,"video/mp4",probe.getContext().getAssets().open(s.getUri().equals("/quality-low.mp4")?"quality-low.mp4":"controls-fixture.mp4"));}catch(Exception e){return newFixedLengthResponse("");}}};fixture.start(5000,true);
         String base="http://127.0.0.1:"+fixture.getListeningPort(),name="Fixture "+UUID.randomUUID().toString().substring(0,6);
         clientId="ui-probe-"+UUID.randomUUID();token=post("join",new JSONObject().put("clientId",clientId).put("name","Interface tester"),false).getString("token");
         try{
@@ -70,6 +145,7 @@ final class TvInterfaceCheck {
             check(main(drawer::isShown), "A remote navigation key must restart the idle period");
             Thread.sleep(1500);
             check(main(()->!drawer.isShown() && !controller().isControllerFullyVisible()), "Settings and controller must expire together while a button is highlighted");
+            verifyQuality(base);
             main(()->{controller().showController();return null;});
             main(()->{player().seekTo(12000);player().play();return null;});waitReady();ExoPlayer original=main(this::player);
             clickField("playlistsButton");check(main(()->panel().getVisibility()==View.VISIBLE&&panel().hasFocus()&&!((androidx.media3.ui.PlayerView)field(activity,"playerView")).getUseController()),"Drawer must own focus");

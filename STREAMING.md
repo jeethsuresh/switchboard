@@ -4,7 +4,7 @@ Open **Streaming** beneath HDMI 3 (Left from the center → Down twice). The TV 
 
 ## Connect once
 
-1. Install Switchboard TV 0.7.0 on the TV. Find a QR in Streaming, the Playlists drawer, or below the player scrubber.
+1. Install Switchboard TV 0.7.1 on the TV. Find a QR in Streaming, the Playlists drawer, or below the player scrubber.
 2. Scan the QR code with your phone, or type the TV’s displayed `http://IP:8787/` address into a browser on the same trusted network.
 3. Choose your display name and select **Join TV**. There are no PIN codes. The browser remembers its own identity; the QR contains only the address.
 4. Paste a YouTube video, YouTube livestream, Twitch channel/VOD, direct media URL, or supported web page URL and select **Send to TV**. −10 s/+10 s, Pause/Play/Stop/Next and current playback status are available on the page.
@@ -50,6 +50,10 @@ YouTube uses the anonymous public-player fast path described above, with the bun
 SponsorBlock is on by default for YouTube VOD. Sponsor, self-promotion, interaction, intro, outro, preview, and non-music segments are skipped; the TV toggle disables skips for the current receiver session. Requests use SponsorBlock's four-character SHA-256 prefix API, match the actual video ID locally, reject stale-duration ranges, and merge overlapping ranges. It never submits viewing statistics or votes. Live video has no reliable VOD timeline and is excluded. If SponsorBlock is unavailable, playback continues with a visible notice. Unsubmitted sponsorships cannot be detected.
 
 Twitch live/VOD use native HLS. The public embed live profile reduces the observed initial ad-only wait; it does not guarantee that every future session has no server-side ad break. On Twitch CDN playlists, segments explicitly marked by `Amazon` titles or `twitch-stitched-ad`/`stitched-ad-` date ranges become HLS gaps: Media3 does not download/play those marked segments. Sequence numbers, timestamps, and discontinuities are preserved. Playback can wait/freeze through server-side ad breaks when Twitch supplies no live replacement. Unmarked stitched ads and creator-read promotions cannot be reliably recognized, so universal seamless Twitch ad removal is not guaranteed.
+
+## YouTube video quality
+
+Open the settings wheel during YouTube playback and select **Quality**. The menu shows the resolutions available on the TV for that video. **Auto** uses the best compatible format for YouTube uploads and adapts to the stream for YouTube Live. Changing quality keeps the playback position and pause state. A new video starts on Auto.
 
 ## Audio languages and captions
 

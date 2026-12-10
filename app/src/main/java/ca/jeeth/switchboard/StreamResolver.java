@@ -33,7 +33,7 @@ final class StreamResolver {
     static synchronized void clearCache(){cache.clear();expires.clear();}
     private static synchronized JSONObject cached(String url)throws Exception{if(expires.getOrDefault(url,0L)<SystemClock.elapsedRealtime()){invalidate(url);return null;}JSONObject saved=cache.get(url);return saved==null?null:new JSONObject(saved.toString()).put("_cacheHit",true);}
     private static synchronized void remember(String url,JSONObject info)throws Exception{
-        JSONObject small=new JSONObject();for(String key:new String[]{"id","title","duration","is_live","extractor_key","requested_formats","url","http_headers","protocol","filesize","downloader_options","height","vcodec","acodec","_resolver","available_audio","caption_tracks","subtitles","automatic_captions"})if(info.has(key))small.put(key,info.get(key));
+        JSONObject small=new JSONObject();for(String key:new String[]{"id","title","duration","is_live","extractor_key","requested_formats","url","http_headers","protocol","filesize","downloader_options","height","vcodec","acodec","_resolver","available_audio","available_video","caption_tracks","subtitles","automatic_captions"})if(info.has(key))small.put(key,info.get(key));
         cache.put(url,small);expires.put(url,SystemClock.elapsedRealtime()+(info.optBoolean("is_live")?30000:300000));
         while(cache.size()>8){String first=cache.keySet().iterator().next();cache.remove(first);expires.remove(first);}
     }
@@ -63,10 +63,11 @@ final class StreamResolver {
                 catch(Exception unsupported){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(NativeStreams.publicPlayer(url))throw unsupported;info=HtmlMediaExtractor.resolve(context,url);}
             }
             audioChoices(info);
+            videoChoices(info);
             if(request.optJSONObject("headers")==null&&!info.optBoolean("_cacheHit"))remember(url,info);
             info.put("_resolveMs",SystemClock.elapsedRealtime()-start);
         }
-        MediaSource media=media(context,info,request,request.optString("_audioId"));
+        MediaSource media=media(context,info,request,request.optString("_audioId"),request.optInt("_videoHeight"));
         List<double[]> ranges=new ArrayList<>();boolean available=true;
         if(!info.optBoolean("is_live")&&info.optString("extractor_key").equalsIgnoreCase("Youtube")&&request.optBoolean("sponsorBlock",true)) {
             try { ranges=segments(info.getString("id"), info.optDouble("duration",0)); }
@@ -82,16 +83,68 @@ final class StreamResolver {
         JSONArray choices=new JSONArray();JSONObject english=null;for(Map.Entry<String,JSONObject> e:best.entrySet()){JSONObject f=new JSONObject(e.getValue().toString());String language=f.optString("language","und");String label=Locale.forLanguageTag(language).getDisplayName(Locale.ENGLISH);if(label.isEmpty())label="Original audio";if(e.getKey().endsWith("/description"))label+=" (audio description)";else if(e.getKey().endsWith("/original"))label+=" (original)";f.put("audioId",f.optString("format_id")).put("label",label);choices.put(f);if((language.equals("en")||language.startsWith("en-"))&&!e.getKey().endsWith("/description")&&(english==null||e.getKey().endsWith("/original")))english=f;}
         if(choices.length()>0){info.put("available_audio",choices);if(english!=null)selected.put(audioIndex,english);else original.put("audioId",original.optString("format_id"));}
     }
-    static MediaSource media(Context context,JSONObject info,JSONObject request,String audioId)throws Exception{
-        JSONObject headers=request.optJSONObject("headers");
+    private static void videoChoices(JSONObject info) throws Exception {
+        if (!YoutubeQuality.applies(info) || info.has("available_video")) return;
+        JSONArray formats = info.optJSONArray("formats");
+        if (formats == null) return;
+
+        JSONArray selected = info.optJSONArray("requested_formats");
+        int videoIndex = YoutubeQuality.videoIndex(selected);
+        JSONObject baseline = selected == null ? info : selected.optJSONObject(videoIndex);
+        if (baseline == null || !progressive(baseline)) return;
+
+        boolean includesAudio = includesAudio(baseline);
+        Map<Integer, JSONObject> byHeight = new TreeMap<>();
+        for (int i = 0; i < formats.length(); i++) {
+            JSONObject format = formats.getJSONObject(i);
+            int height = format.optInt("height");
+            if (height <= 0 || !progressive(format) || includesAudio(format) != includesAudio
+                    || !NativeStreams.supportsVideo(format.optString("vcodec"), format)) continue;
+            JSONObject previous = byHeight.get(height);
+            if (previous == null || videoScore(format) > videoScore(previous)) byHeight.put(height, format);
+        }
+        if (baseline.optInt("height") > 0) byHeight.put(baseline.optInt("height"), baseline);
+        if (byHeight.size() > 1) info.put("available_video", new JSONArray(byHeight.values()));
+    }
+
+    private static boolean progressive(JSONObject format) {
+        String protocol = format.optString("protocol");
+        return (protocol.equals("http") || protocol.equals("https")) && format.has("url");
+    }
+
+    private static boolean includesAudio(JSONObject format) {
+        return !format.optString("acodec", "none").equals("none");
+    }
+
+    private static double videoScore(JSONObject format) {
+        return format.optDouble("fps", 0) * 1_000_000 + format.optDouble("tbr", 0);
+    }
+
+    static MediaSource media(Context context, JSONObject info, JSONObject request, String audioId, int videoHeight) throws Exception {
+        JSONObject headers = request.optJSONObject("headers");
         // Cookies selected for the originally detected CDN must never be forwarded to a new grant.
-        if(request.optBoolean("_refresh")&&request.has("pageUrl"))headers=null;
-        JSONArray formats=info.optJSONArray("requested_formats"),alternatives=info.optJSONArray("available_audio");
-        JSONObject selected=null;if(alternatives!=null)for(int i=0;i<alternatives.length();i++)if(alternatives.getJSONObject(i).optString("audioId").equals(audioId))selected=alternatives.getJSONObject(i);
-        List<MediaSource> sources=new ArrayList<>();
-        if(formats!=null)for(int i=0;i<formats.length();i++){JSONObject f=formats.getJSONObject(i);if(selected!=null&&f.has("audioId"))f=selected;sources.add(source(context,f,headers,"",i==0?captions(info):Collections.emptyList()));}
-        else sources.add(source(context,info,headers,request.optString("mime"),captions(info)));
-        return sources.size()==1?sources.get(0):new MergingMediaSource(sources.toArray(new MediaSource[0]));
+        if (request.optBoolean("_refresh") && request.has("pageUrl")) headers = null;
+        JSONArray formats = info.optJSONArray("requested_formats");
+        JSONArray audioChoices = info.optJSONArray("available_audio");
+        JSONObject audio = null;
+        if (!audioId.isEmpty() && audioChoices != null) {
+            for (int i = 0; i < audioChoices.length(); i++) {
+                JSONObject choice = audioChoices.getJSONObject(i);
+                if (choice.optString("audioId").equals(audioId)) audio = choice;
+            }
+        }
+        JSONObject video = YoutubeQuality.select(YoutubeQuality.options(info), videoHeight);
+        if (formats == null) return source(context, video == null ? info : video, headers, request.optString("mime"), captions(info));
+
+        int videoIndex = YoutubeQuality.videoIndex(formats);
+        List<MediaSource> sources = new ArrayList<>();
+        for (int i = 0; i < formats.length(); i++) {
+            JSONObject format = formats.getJSONObject(i);
+            if (i == videoIndex && video != null) format = video;
+            else if (audio != null && format.has("audioId")) format = audio;
+            sources.add(source(context, format, headers, "", i == 0 ? captions(info) : Collections.emptyList()));
+        }
+        return sources.size() == 1 ? sources.get(0) : new MergingMediaSource(sources.toArray(new MediaSource[0]));
     }
     private static List<MediaItem.SubtitleConfiguration> captions(JSONObject info)throws Exception{
         JSONArray list=info.optJSONArray("caption_tracks");
