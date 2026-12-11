@@ -2,6 +2,10 @@ package ca.jeeth.switchboard;
 
 import android.accessibilityservice.AccessibilityService;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.content.Intent;
 import android.os.*;
 import android.view.*;
@@ -21,6 +25,7 @@ public final class RemoteGuardService extends AccessibilityService {
         return false;
     }
     private final Handler handler=new Handler(Looper.getMainLooper());
+    private final OverlayTimeout overlayTimeout = new OverlayTimeout(handler, this::dismissOverlay);
     private final Map<String,Press> presses=new HashMap<>();
     private final Map<String,String> learningPresses=new HashMap<>();
     private final Map<Integer,HomePress> homePresses=new HashMap<>();
@@ -42,8 +47,20 @@ public final class RemoteGuardService extends AccessibilityService {
             fire=()->{if(gate.tick(SystemClock.uptimeMillis(),threshold))perform(this,true);};
         }
     }
-    @Override protected void onServiceConnected(){store=new Store(this);AppRepository.get(this);connected=true;instance=this;}
+    @Override protected void onServiceConnected(){store=new Store(this);AppRepository.get(this);connected=true;instance=this;
+        // Android must not treat the user's Home/remote router as disposable background work.
+        NotificationManager manager=getSystemService(NotificationManager.class);
+        manager.createNotificationChannel(new NotificationChannel("remote-guard","Remote buttons",NotificationManager.IMPORTANCE_LOW));
+        Notification notification=new Notification.Builder(this,"remote-guard").setSmallIcon(ca.jeeth.switchboard.R.drawable.app_icon)
+            .setContentTitle("Switchboard remote buttons active").setContentText("Home and your custom buttons are ready")
+            .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT))
+            .setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).setCategory(Notification.CATEGORY_SERVICE).build();
+        try{if(Build.VERSION.SDK_INT>=34)startForeground(21,notification,android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);else startForeground(21,notification);}catch(RuntimeException unavailable){/* Accessibility binding remains useful on restricted firmware. */}
+        ReceiverService.startFromGuard(this);
+    }
     @Override protected boolean onKeyEvent(KeyEvent event){
+        if (overlay != null && overlay.isShowing()) overlayTimeout.reset();
+        ReceiverService.onRemoteInteraction();
         if(store==null)return false;
         if(event.getKeyCode()==KeyEvent.KEYCODE_HOME){
             int device=event.getDeviceId();
@@ -98,9 +115,7 @@ public final class RemoteGuardService extends AccessibilityService {
         if(overlay!=null)overlay.dismiss();
         try {
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setMessage(message).setPositiveButton("Dismiss",(d,w)->d.dismiss()).create();
-            dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);
-            dialog.show();overlay=dialog;
-            handler.postDelayed(()->{if(dialog.isShowing())dialog.dismiss();},4500);
+            panel(dialog);
         } catch(RuntimeException ignored){ /* Never fall back to a store or foreground activity. */ }
     }
     void openHome(){
@@ -109,9 +124,11 @@ public final class RemoteGuardService extends AccessibilityService {
         try{startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));}
         catch(RuntimeException ignored){}
     }
-    void dismissOverlay(){if(overlay!=null){overlay.dismiss();overlay=null;}}
+    void dismissOverlay(){overlayTimeout.cancel();if(overlay!=null){overlay.dismiss();overlay=null;}}
     void panel(AlertDialog dialog){
         dismissOverlay();dialog.getWindow().setType(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY);dialog.show();overlay=dialog;
+        dialog.setOnKeyListener((window, key, event) -> { overlayTimeout.reset(); return false; });
+        overlayTimeout.reset();
     }
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
         if(store!=null && event.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.getPackageName()!=null){
@@ -133,8 +150,9 @@ public final class RemoteGuardService extends AccessibilityService {
         for(Press press:presses.values()){handler.removeCallbacks(press.fire);press.gate.cancel();}
         for(HomePress press:homePresses.values()){handler.removeCallbacks(press.hold);press.gate.cancel();}
         presses.clear();learningPresses.clear();homePresses.clear();
-        if(overlay!=null){overlay.dismiss();overlay=null;}
+        dismissOverlay();
     }
     @Override public void onInterrupt(){clear();}
-    @Override public void onDestroy(){connected=false;if(instance==this)instance=null;clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override public boolean onUnbind(Intent intent){connected=false;if(instance==this)instance=null;stopForeground(STOP_FOREGROUND_REMOVE);clear();return super.onUnbind(intent);}
+    @Override public void onDestroy(){connected=false;if(instance==this)instance=null;stopForeground(STOP_FOREGROUND_REMOVE);clear();handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }

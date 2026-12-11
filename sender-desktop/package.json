@@ -1,0 +1,62 @@
+{
+  "name": "switchboard-send",
+  "version": "0.3.0",
+  "description": "Send YouTube, Twitch and web video to Switchboard TV",
+  "author": "Jeeth Suresh",
+  "license": "GPL-3.0-or-later",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "install-electron && electron .",
+    "test": "node --test test/*.test.cjs",
+    "dist": "electron-builder",
+    "test:ui": "node test/smoke.cjs",
+    "setup": "install-electron"
+  },
+  "dependencies": {
+    "bonjour-service": "1.3.0"
+  },
+  "devDependencies": {
+    "electron": "43.0.0",
+    "electron-builder": "26.0.12",
+    "playwright": "1.62.1"
+  },
+  "build": {
+    "appId": "ca.jeeth.switchboard.send",
+    "productName": "Switchboard Send",
+    "files": [
+      "*.cjs",
+      "*.html",
+      "*.css"
+    ],
+    "linux": {
+      "target": [
+        "tar.gz"
+      ],
+      "category": "AudioVideo"
+    },
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Find and send video to your Switchboard TV.",
+        "NSBonjourServices": [
+          "_switchboard._tcp"
+        ]
+      }
+    },
+    "icon": "icon.png",
+    "extraResources": [
+      {
+        "from": "../COPYING",
+        "to": "COPYING"
+      },
+      {
+        "from": "../THIRD_PARTY.md",
+        "to": "THIRD_PARTY.md"
+      }
+    ]
+  }
+}

@@ -1,6 +1,24 @@
-# Switchboard TV 0.3.1
+# Switchboard TV 0.7.1
 
-Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Tested on the owner's Android 12 / API 31 TV. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No ads, analytics or background polling. PiP is optional experimental code, parked outside the normal launcher flow.
+Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Version 0.5.0 was installed and validated on the owner's Android 12 / API 31 TV. See [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md) for physical playback, controls and startup measurements. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Version 0.6.0 adds English-first audio, audio/CC selection and renewable stream extraction. Version 0.7.0 keeps the sender available in the background and adds timed player controls. PiP is optional experimental code, parked outside the normal launcher flow.
+
+## Streaming and sender apps
+
+**Streaming** sits beneath the HDMI buttons. Scan its QR code to open the TV-hosted sender in a phone or desktop browser,
+then choose a display name. No PIN is needed. No sender app is required. The native Android,
+macOS, and Linux **Switchboard Send** apps remain available for web media detection. Send a permanent YouTube/Twitch/page URL
+for fresh extraction and native TV playback, with SponsorBlock for YouTube VOD and
+filtering of marked Twitch ad segments. Native senders also detect underlying HTML5 and
+legacy Flash-hosted media URLs. See [STREAMING.md](STREAMING.md) for installation,
+protocol, build commands, supported formats, and playback/advertising limitations.
+
+The browser sender also has a **shared queue**: joined viewers can add, reorder,
+remove and play queued videos. The TV saves pending original URLs and automatically
+plays the next item when a video finishes. Livestreams continue until **Next**.
+
+**Playlists** on Home opens saved named lists, the shared queue, and participants.
+During playback, the **Playlists** button opens the same manager in a side drawer
+without interrupting the video. Videos show their sender’s name. The player shows its sender QR below the scrubber and puts **Playlists** next to the settings wheel. The controls and open drawer dismiss after three seconds of inactivity.
 
 ## Home and quick controls
 
@@ -10,9 +28,9 @@ Home starts at the center. One press in each direction reaches:
 * **Right:** a **4×4 app grid**, ordered by recently used apps. Move past the right edge for the next page, or past the left edge of a later page to return. Channel Down / Up also changes pages. Empty slots allow adding shortcuts. Newly installed apps appear automatically; utility apps are kept in All apps by default.
 * **Up once:** **Recent app**, which opens the last used launchable app.
 * **Up twice:** a horizontal **Continue Watching** row above Recent app. Use Left / Right to browse published shows and OK to resume; Down returns to Recent app.
-* **Down:** **Settings**, including All apps, input/AirPlay/CEC shortcuts, remote mappings and the parked experiments.
+* **Down:** **Playlists**, then Down again for **Settings**, including All apps, input/AirPlay/CEC shortcuts, remote mappings and the parked experiments.
 
-Tap Home to return here. Hold the physical Home button for about half a second to open **Quick controls** above the current app or HDMI input. It uses the same directional layout and cached app icons. Back closes it and returns to the underlying screen. Opening an app or input from it intentionally switches to that selection. The owner verified overlay opening and Back behavior on the physical TV.
+Tap Home to return here. Hold the physical Home button for about half a second to open **Quick controls** above the current app or HDMI input. It uses the same directional layout and cached app icons. Back closes it and returns to the underlying screen. It also closes after three seconds without a remote key press. Opening an app or input from it intentionally switches to that selection. The owner verified overlay opening and Back behavior on the physical TV.
 
 Hold OK on an app to rename, hide/show, or move it to a chosen position. Moving switches the grid to Custom order. Settings → App grid order returns to Recently used ordering or clears Switchboard's local app history. All apps includes hidden shortcuts and unavailable archived placeholders; those placeholders show a dialog instead of opening an installation page.
 
@@ -42,7 +60,7 @@ TCL keeps Google TV as preferred system Home on this firmware, even after set-ho
 
 ## Performance design
 
-* Native Java Views, fixed directional focus graph, no WebView or third-party UI framework.
+* Native Java Views and fixed directional focus graph. Media3 initializes only inside Streaming; WebView runs only for generic JavaScript media extraction inside Streaming and in the separate Android sender.
 * The same Home view hierarchy is reused; app launches and returning Home do not rescan packages.
 * A process-wide background catalog discovers apps and decodes bounded 96×96 icons once. Package-change broadcasts invalidate app data; TV input callbacks refresh input data without reloading app icons.
 * No clock ticker, autoplay, remote media feed or periodic refresh loop. Only publisher-supplied show artwork is fetched and cached, off the UI thread. Recent ordering is applied on returning Home, so cards do not move while navigating.
@@ -54,7 +72,7 @@ Settings → **Experiments · parked** retains both HDMI-only PiP (no helper or 
 
 ## Build and install
 
-Requires JDK 17+, Android SDK platform 36 and Gradle 8.14.6; AGP 8.11.1. No third-party runtime dependencies.
+Requires JDK 17+, Android SDK platform 36 and Gradle 8.14.6; AGP 8.11.1. Streaming dependencies are pinned in app/build.gradle; ordinary launcher navigation does not start the receiver or media runtime.
 
 ```sh
 ./gradlew assembleDebug lintDebug
@@ -75,7 +93,7 @@ Optional helper build: `bridge/build-helper.sh`; start only when experimenting: 
 * Pure Java WatchEntry tests cover publication ordering, duplicates, browsable flags, completed/watchlist filtering, hidden/re-published items and progress bounds.
 * A read-only Android instrumentation probe found 17 usable items on the tested TCL and validated package-scoped resume links. It verified the actual native row's two-Up route, Left/Right browsing, scrolling to the end, and Down-to-recent off-screen. No playback or show titles were printed, and the screen remained asleep.
 * The 0.3.1 probe loaded artwork for all four visible entries and checked the decoded size bound. Actual TV screenshots verified thumbnail appearance, focus after two Up presses, Right to the next thumbnail and Down to Recent app. No show was opened.
-* TV UI dumps confirmed startup center focus; Left → HDMI 2, Up → Recent app, Right → Disney+ at the MRU grid head, Down → Settings.
+* Earlier TV UI dumps confirmed startup center focus; Left → HDMI 2, Up → Recent app, Right → Disney+ at the MRU grid head, Down → Settings. Version 0.5.0 adds Playlists before Settings; the new route is covered by navigation and native UI tests.
 * Owner verified the new quick-controls overlay opens over apps/HDMI and Back returns to the same screen.
 * Actual TV settings showed all six preserved branded mappings, their tap/hold editor, and 800 ms duration. Long-press tile customization and persistent hiding were verified.
 * Existing six branded mappings and hold duration are retained. Their original tap/hold/unavailable behavior was verified by the owner before this redesign; broader button delivery depends on the physical key and firmware.

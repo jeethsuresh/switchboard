@@ -1,0 +1,124 @@
+name: Build Switchboard
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      public_media:
+        description: Test public YouTube/Twitch media on the emulator (external services)
+        type: boolean
+        default: false
+concurrency:
+  group: switchboard-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash tests/run-tests.sh
+      - run: ./gradlew :cast-protocol:test :app:testDebugUnitTest :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: switchboard-android
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            sender-android/build/outputs/apk/debug/*.apk
+            **/build/reports/lint-results-debug.html
+  android-device:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:assembleDebug :sender-android:assembleDebug :app:assembleDebugAndroidTest :sender-android:assembleDebugAndroidTest -PprobeRunner=ca.jeeth.switchboard.StreamingProbe
+      - name: Enable emulator acceleration
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SWITCHBOARD_PUBLIC_MEDIA: ${{ inputs.public_media || false }}
+        with:
+          api-level: 35
+          profile: pixel_2
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: bash tests/run-device-tests.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: switchboard-device-checks
+          path: device-results/
+  desktop:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+          - os: macos-latest
+            platform: mac
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: sender-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: sender-desktop/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - if: matrix.platform == 'linux'
+        run: npm run dist -- --linux --x64
+      - if: matrix.platform == 'mac'
+        run: npm run dist -- --mac --x64 --arm64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - if: matrix.platform == 'linux'
+        run: xvfb-run -a npm run test:ui
+        env:
+          SWITCHBOARD_SEND_EXECUTABLE: ./dist/linux-unpacked/switchboard-send
+      - if: matrix.platform == 'mac'
+        run: |
+          if [ "$(uname -m)" = arm64 ]; then
+            export SWITCHBOARD_SEND_EXECUTABLE='./dist/mac-arm64/Switchboard Send.app/Contents/MacOS/Switchboard Send'
+          else
+            export SWITCHBOARD_SEND_EXECUTABLE='./dist/mac/Switchboard Send.app/Contents/MacOS/Switchboard Send'
+          fi
+          npm run test:ui
+      - if: matrix.platform == 'linux'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: matrix.platform == 'linux'
+        run: ../gradlew -p .. :cast-protocol:webSenderTestClasspath
+      - if: matrix.platform == 'linux'
+        run: npx playwright install --with-deps chromium
+      - if: matrix.platform == 'linux'
+        run: node ../sender-web/test/browser-smoke.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: switchboard-send-${{ matrix.platform }}
+          path: |
+            sender-desktop/dist/*.tar.gz
+            sender-desktop/dist/*.zip

@@ -15,7 +15,7 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
         repository=AppRepository.get(this);controls=new ControlPanel(this);dashboard=new DashboardView(controls,false);setContentView(dashboard);repository.listen(changed);
     }
-    @Override public void onResume(){super.onResume();resumed=true;dashboard.center();}
+    @Override public void onResume(){super.onResume();ReceiverService.start(this);resumed=true;dashboard.center();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);controls.dismissOverlay();dashboard.center();}
     @Override public void onBackPressed(){controls.dismissOverlay();dashboard.center();}
     @Override public boolean onKeyDown(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_MENU){LauncherSettings.show(controls);return true;}return super.onKeyDown(key,event);}

@@ -1,0 +1,20 @@
+apply plugin: 'java-library'
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+dependencies {
+    api 'org.nanohttpd:nanohttpd:2.3.1'
+    compileOnly 'org.json:json:20240303'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Reusable JVM fixture for exercising the real receiver in browser tests and local previews.
+def webTestClasspath = sourceSets.test.runtimeClasspath
+def webTestClasspathFile = layout.buildDirectory.file('web-test-classpath.txt').get().asFile
+tasks.register('webSenderTestClasspath') {
+    dependsOn testClasses
+    inputs.files(webTestClasspath)
+    outputs.file(webTestClasspathFile)
+    doLast { webTestClasspathFile.text = webTestClasspath.asPath }
+}
+
+test { testLogging { events 'failed'; exceptionFormat 'full' } }
