@@ -93,7 +93,7 @@ final class SessionPlaybackCheck {
         if (!("session=rotated-" + grant).equals(headers.get("cookie"))) return unexpected();
         if (path.equals("/media/video.m3u8")) {
             return newFixedLengthResponse(Response.Status.OK, HLS, VOD
-                    + "#EXT-X-KEY:METHOD=AES-128,URI=\"" + assets + "/keys/content?grant=" + grant + "\"\n"
+                    + "#EXT-X-KEY:METHOD=AES-128,URI=\"" + assets + "/key?grant=" + grant + "\"\n"
                     + "#EXTINF:12,\nchunk.ts?grant=" + grant + "\n#EXT-X-ENDLIST\n");
         }
         if (!path.equals("/media/chunk.ts")) return unexpected();
@@ -104,7 +104,7 @@ final class SessionPlaybackCheck {
 
     private Response serveAssets(IHTTPSession request) {
         Map<String, String> headers = request.getHeaders();
-        if (request.getUri().equals("/keys/content")) {
+        if (request.getUri().equals("/key")) {
             boolean fresh = "grant=fresh".equals(request.getQueryParameterString());
             if (!(fresh ? "access=fresh" : "access=old").equals(headers.get("cookie"))
                     || headers.containsKey("referer") || headers.containsKey("origin")) return unexpected();
@@ -149,7 +149,7 @@ final class SessionPlaybackCheck {
     }
 
     private JSONObject grant(String version) throws Exception {
-        JSONObject key = new JSONObject().put("url", assets + "/keys/content?grant=" + version)
+        JSONObject key = new JSONObject().put("url", assets + "/key?grant=" + version)
                 .put("headers", new JSONObject().put("Cookie", "access=" + version));
         return new JSONObject().put("url", media + "/media/start?grant=" + version).put("mime", HLS)
                 .put("headers", new JSONObject().put("Cookie", "session=" + version)

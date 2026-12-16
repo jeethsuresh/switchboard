@@ -12,7 +12,11 @@ import java.util.concurrent.*;
 public final class ReceiverServer extends NanoHTTPD {
     public static final int PORT = 8787;
     public interface Storage { String get(String key); void put(String key, String value); }
-    public interface Commands { void accept(JSONObject request); JSONObject status(); }
+    public interface Commands {
+        void accept(JSONObject request);
+        JSONObject status();
+        default void sessionsChanged() {}
+    }
     private final Storage storage;
     private final Commands commands;
     private final Participants participants;
@@ -43,6 +47,11 @@ public final class ReceiverServer extends NanoHTTPD {
     @Override public void stop(){revoke();super.stop();}
     public void revoke(){
         synchronized(requests){participants.clear();renewals.clear();requests.clear();}
+        commands.sessionsChanged();
+    }
+    /** Background launches can be blocked until a notification is opened. Never dispatch a stale grant. */
+    public boolean canDispatch(JSONObject request) {
+        return !request.has("_pendingKey") || renewals.authorized(request.optString("_pendingKey"));
     }
     /** The player uses only the TV-issued _renewalKey, never the sender's reusable request ID. */
     public boolean canRenew(String key){return renewals.canRenew(key);}
@@ -53,6 +62,7 @@ public final class ReceiverServer extends NanoHTTPD {
     public JSONObject participants(){return participants.snapshot(null);}
     public void removeParticipant(String id){
         synchronized(requests){participants.remove(id);renewals.prune();}
+        commands.sessionsChanged();
     }
     public long queueRevision(){return queue.revision();}
     public long playlistRevision(){return playlists.revision();}
@@ -203,6 +213,7 @@ public final class ReceiverServer extends NanoHTTPD {
                     synchronized(participants){if(participants.active(sender))participants.remove(participant);}
                     renewals.prune();
                 }
+                commands.sessionsChanged();
                 return json(Response.Status.OK,new JSONObject().put("left",true));
             }
             String requestId=PlaybackRequest.text(body,"requestId",80);

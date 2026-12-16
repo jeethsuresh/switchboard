@@ -50,6 +50,7 @@ test('only observed and linked playlists, keys and segments can contribute crede
   const body = catalog.grant(selected, {direct:true}, 'Agent');
   assert.equal(body.headers.Cookie, 'media=one');
   assert.deepEqual(body.scopes.map(s => s.headers.Cookie).sort(), ['audio=a','key=ok','segment=s','video=v']);
+  assert.deepEqual(body.scopes.filter(s => 'segment' in s).map(s => [s.url, s.segment]), [[origin+'/event/frag.mp4',true]]);
   assert.doesNotMatch(JSON.stringify(body), /unseen|private/);
   assert.deepEqual(catalog.grant(catalog.candidates.get('https://foreign.example/unseen.m3u8'), {}, 'Agent').headers, {'User-Agent':'Agent'});
 });

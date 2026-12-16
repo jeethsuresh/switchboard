@@ -75,8 +75,12 @@ public class DetectedStreamsTest {
         assertFalse(headers.has("X-Other"));
         JSONArray scopes = body.getJSONArray("scopes");
         assertEquals(3, scopes.length());
-        assertEquals("https://key.test/session", scopes.getJSONObject(1).getString("url"));
-        assertEquals("sid=3", scopes.getJSONObject(1).getJSONObject("headers").getString("Cookie"));
+        assertEquals("https://key.test/session", scopes.getJSONObject(0).getString("url"));
+        assertEquals("sid=2", scopes.getJSONObject(0).getJSONObject("headers").getString("Cookie"));
+        assertFalse(scopes.getJSONObject(0).has("segment"));
+        assertEquals("https://example.test/hls/variant", scopes.getJSONObject(1).getString("url"));
+        assertFalse(scopes.getJSONObject(1).has("segment"));
+        assertTrue(scopes.getJSONObject(2).getBoolean("segment"));
         assertFalse(accessed.contains("https://unrelated.test/api"));
         assertFalse(accessed.contains("https://example.test/hls/2.ts"));
     }
@@ -114,18 +118,45 @@ public class DetectedStreamsTest {
         assertFalse(DetectedStreams.matches(root, "http://example.test/hls/channel"));
     }
 
+    @Test public void groupsOnlySegmentsByDirectoryIncludingInitAndParts() throws Exception {
+        DetectedStreams.Resource top = detected(root, "#EXTM3U\n"
+                + "#EXT-X-SESSION-KEY:METHOD=AES-128,URI=\"key\"\n"
+                + "#EXT-X-MAP:URI=\"init/start.mp4\"\n"
+                + "#EXT-X-PART:DURATION=1,URI=\"chunks/1.m4s?token=old\"\n"
+                + "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"chunks/2.m4s\"\n"
+                + "#EXTINF:3,\nchunks/3.m4s\n#EXTINF:3,\nchunks/4.m4s\n");
+        for (String path : List.of("key", "init/start.mp4", "chunks/1.m4s?token=old", "chunks/2.m4s",
+                "chunks/3.m4s", "chunks/4.m4s")) page.observe("https://example.test/hls/" + path, Map.of());
+        JSONObject body = new JSONObject();
+        page.attach(body, top, "ua", url -> "s=ok");
+        JSONArray scopes = body.getJSONArray("scopes");
+        assertEquals(3, scopes.length());
+        assertFalse(scopes.getJSONObject(0).has("segment"));
+        assertTrue(scopes.getJSONObject(1).getBoolean("segment"));
+        assertTrue(scopes.getJSONObject(2).getBoolean("segment"));
+        assertEquals("https://example.test/hls/init/start.mp4", scopes.getJSONObject(1).getString("url"));
+        assertEquals("https://example.test/hls/chunks/1.m4s?token=old", scopes.getJSONObject(2).getString("url"));
+    }
+
     @Test public void boundsProbesAndCredentialsByWireBytes() throws Exception {
         DetectedStreams.Resource top = detected(root, master);
         StringBuilder media = new StringBuilder("#EXTM3U\n");
-        for (int i=0; i<80; i++) {
-            DetectedStreams.Resource segment = page.observe("https://example.test/hls/" + i + ".ts", Map.of());
+        for (int i=0; i<128; i++) {
+            String path = "dir" + (i % 20) + "/" + i + ".ts";
+            DetectedStreams.Resource segment = page.observe("https://example.test/hls/" + path, Map.of());
             assertFalse(page.beginProbe(segment));
-            media.append("#EXTINF:4,\n").append(i).append(".ts\n");
+            media.append("#EXTINF:4,\n").append(path).append("\n");
         }
+        media.append("#EXT-X-KEY:METHOD=AES-128,URI=\"https://keys.test/late\"\n");
+        page.observe("https://keys.test/late", Map.of());
         detected("https://example.test/hls/variant", media.toString());
         JSONObject body = new JSONObject();
         page.attach(body, top, "ua", url -> "s=ok");
-        assertEquals(12, body.getJSONArray("scopes").length());
+        JSONArray scopes = body.getJSONArray("scopes");
+        assertEquals(12, scopes.length());
+        assertEquals("https://keys.test/late", scopes.getJSONObject(0).getString("url"));
+        assertEquals("https://example.test/hls/variant", scopes.getJSONObject(1).getString("url"));
+        for (int i=2; i<12; i++) assertTrue(scopes.getJSONObject(i).getBoolean("segment"));
         page.attach(body, top, "ua", url -> "s=" + "x".repeat(7500));
         assertEquals(1, body.getJSONArray("scopes").length());
         assertTrue(body.toString().getBytes(StandardCharsets.UTF_8).length <= 16384);

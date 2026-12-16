@@ -279,6 +279,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         String host = Uri.parse(currentUrl).getHost();
         return new JsonBody().put("state", state).put("error", error).put("errorCode", errorCode)
                 .put("encryption", result == null ? lastProtection : result.protection.scheme())
+                .put("encryptionHint", result == null ? "" : result.protection.sessionHint())
                 .put("positionSeconds", position / 1000.0).put("title", currentTitle).put("url", host == null ? "" : host)
                 .put("senderName", currentSender).put("senderId", currentSenderId)
                 .put("durationSeconds", Math.max(0, duration) / 1000.0).put("seekable", seekable)

@@ -25,10 +25,16 @@ final class DetectedStreams {
     private final Map<String,Resource> candidates = new LinkedHashMap<>();
     private int probes, sequence;
 
+    // Ordering matters when several linked resources share a URL or the grant is full.
+    private enum Role {
+        KEY, PLAYLIST, SEGMENT;
+        static Role first(Role a, Role b) { return a.compareTo(b) <= 0 ? a : b; }
+    }
+
     static final class Resource {
         final String url;
         final Map<String,String> headers = new LinkedHashMap<>();
-        final Set<String> links = new LinkedHashSet<>();
+        final Map<String,Role> links = new LinkedHashMap<>();
         MediaCandidate media;
         boolean probed, rejected;
         int observedAt;
@@ -70,20 +76,27 @@ final class DetectedStreams {
 
         private void parseLinks(String prefix, Set<String> audioRenditions) {
             URI base = URI.create(url);
+            boolean master = prefix.contains("#EXT-X-STREAM-INF:");
             for (String line : prefix.split("\\r?\\n")) {
-                if (links.size() >= 96) return;
                 line = line.trim();
                 if (line.isEmpty()) continue;
+                Role role = master ? Role.PLAYLIST : Role.SEGMENT;
                 boolean audio = line.startsWith("#EXT-X-MEDIA:") && line.matches(".*[:,]TYPE=AUDIO(?:,.*)?");
                 if (line.startsWith("#")) {
-                    if (!line.matches("#EXT-X-(MEDIA|KEY|SESSION-KEY|MAP|PART|PRELOAD-HINT):.*")) continue;
+                    if (line.startsWith("#EXT-X-KEY:") || line.startsWith("#EXT-X-SESSION-KEY:")) role = Role.KEY;
+                    else if (line.matches("#EXT-X-(MEDIA|I-FRAME-STREAM-INF|RENDITION-REPORT):.*")) role = Role.PLAYLIST;
+                    else if (line.matches("#EXT-X-(MAP|PART|PRELOAD-HINT):.*")) role = Role.SEGMENT;
+                    else continue;
                     Matcher link = HLS_LINK.matcher(line);
                     if (!link.find()) continue;
                     line = link.group(1);
                 }
+                // A long VOD can rotate keys well beyond the first batch of segments.
+                if (links.size() >= 96 && role == Role.SEGMENT) continue;
+                if (links.size() >= 256) break;
                 try {
                     String link = MediaUrl.require(base.resolve(line).toString());
-                    links.add(link);
+                    links.merge(link, role, Role::first);
                     if (audio && !url.equals(link)) audioRenditions.add(link);
                 } catch (IllegalArgumentException ignored) { /* unsupported HLS URI */ }
             }
@@ -137,7 +150,7 @@ final class DetectedStreams {
         resource.media = media;
         if (media.hls && !prefix.isEmpty()) {
             resource.parseLinks(prefix, audioRenditions);
-            for (String link : resource.links) {
+            for (String link : resource.links.keySet()) {
                 Resource child = candidates.get(link);
                 if (child != null && child.media.hls && audioRenditions.contains(link))
                     child.media = MediaCandidate.audioPlaylist();
@@ -214,20 +227,35 @@ final class DetectedStreams {
         if (!selected.media.hls || selected.links.isEmpty()) return;
         JSONArray scopes = new JSONArray();
         body.put("scopes", scopes);
-        Set<String> seen = new HashSet<>();
-        seen.add(selected.url);
+        Map<Resource,Role> extras = new LinkedHashMap<>();
+        Set<Resource> traversed = new HashSet<>();
         Deque<Resource> pending = new ArrayDeque<>();
         pending.add(selected);
-        while (!pending.isEmpty() && scopes.length() < 12) {
-            for (String link : pending.remove().links) {
-                Resource child = observed.get(link);
-                if (child == null || child.observedAt == 0 || !seen.add(link)) continue;
-                if (!child.links.isEmpty()) pending.add(child);
+        while (!pending.isEmpty()) {
+            Resource playlist = pending.remove();
+            if (!traversed.add(playlist)) continue;
+            for (Map.Entry<String,Role> entry : playlist.links.entrySet()) {
+                Resource child = observed.get(entry.getKey());
+                if (child == null || child == selected || child.observedAt == 0) continue;
+                Role role = entry.getValue();
+                if (role == Role.PLAYLIST && !child.links.isEmpty()) pending.add(child);
+                extras.merge(child, role, Role::first);
+            }
+        }
+        Set<URI> directories = new HashSet<>();
+        for (Role role : Role.values()) {
+            for (Map.Entry<Resource,Role> entry : extras.entrySet()) {
+                if (entry.getValue() != role) continue;
+                Resource child = entry.getKey();
+                boolean segment = role == Role.SEGMENT;
+                if (segment && !directories.add(URI.create(child.url).resolve("."))) continue;
                 Map<String,String> headers = child.authorized(userAgent, cookies);
                 headers.remove("User-Agent");
-                scopes.put(new JSONObject().put("url", link).put("headers", new JSONObject(headers)));
+                JSONObject scope = new JSONObject().put("url", child.url).put("headers", new JSONObject(headers));
+                if (segment) scope.put("segment", true);
+                scopes.put(scope);
                 if (bytes(body) > MAX_BODY) scopes.remove(scopes.length() - 1);
-                if (scopes.length() >= 12) break;
+                if (scopes.length() == 12) return;
             }
         }
         if (scopes.length() == 0) body.remove("scopes");

@@ -16,12 +16,17 @@ final class PlaybackSession implements Interceptor {
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS)
             .followSslRedirects(false).build();
 
+    enum Resource { PLAYLIST, SEGMENT, KEY }
+
     private static final class Scope {
         final HttpUrl url;
         final String directory;
+        final boolean primary, segment;
         final Map<String,String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
-        Scope(String url, JSONObject defaults, JSONObject supplied) {
+        Scope(String url, JSONObject defaults, JSONObject supplied, boolean primary, boolean segment) {
+            this.primary = primary;
+            this.segment = segment;
             this.url = HttpUrl.get(MediaUrl.require(url));
             String path = this.url.encodedPath();
             directory = path.substring(0, path.lastIndexOf('/') + 1);
@@ -39,10 +44,16 @@ final class PlaybackSession implements Interceptor {
             }
         }
 
-        int match(HttpUrl target) {
+        int match(HttpUrl target, Resource resource) {
             if (!sameOrigin(url, target)) return -1;
-            if (target.encodedPath().equals(url.encodedPath())) return Integer.MAX_VALUE;
-            return target.encodedPath().startsWith(directory) ? directory.length() : -1;
+            if (segment && resource != Resource.SEGMENT) return -1;
+            if (target.encodedPath().equals(url.encodedPath())
+                    && Objects.equals(target.encodedQuery(), url.encodedQuery())) return Integer.MAX_VALUE;
+            // Auxiliary keys and playlists are exact grants. In particular, /key must never
+            // turn into permission to send its cookie to every other path on the CDN.
+            if (!primary && !segment) return -1;
+            if (!target.encodedPath().startsWith(directory)) return -1;
+            return directory.length() * 2 + (segment ? 1 : 0);
         }
     }
 
@@ -50,10 +61,10 @@ final class PlaybackSession implements Interceptor {
     private final Map<String,Cookie> cookies = new LinkedHashMap<>();
 
     PlaybackSession(String url, JSONObject defaults, JSONObject headers, JSONArray others) {
-        scopes.add(new Scope(url, defaults, headers));
+        scopes.add(new Scope(url, defaults, headers, true, false));
         if (others != null) for (int i = 0; i < others.length(); i++) {
             JSONObject entry = others.optJSONObject(i);
-            scopes.add(new Scope(entry.optString("url"), null, entry.optJSONObject("headers")));
+            scopes.add(new Scope(entry.optString("url"), null, entry.optJSONObject("headers"), false, entry.optBoolean("segment")));
         }
     }
 
@@ -109,7 +120,7 @@ final class PlaybackSession implements Interceptor {
         Scope selected = null;
         int best = -1;
         for (Scope scope : scopes) {
-            int score = scope.match(target);
+            int score = scope.match(target, request.tag(Resource.class));
             if (score > best) {
                 selected = scope;
                 best = score;

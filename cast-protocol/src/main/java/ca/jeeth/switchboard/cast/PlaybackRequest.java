@@ -41,8 +41,10 @@ final class PlaybackRequest {
             if (scopes.length() > 12) throw invalid();
             for (int i = 0; i < scopes.length(); i++) {
                 JSONObject scope = scopes.getJSONObject(i);
-                clean.put(new JSONObject().put("url", url(scope, "url"))
-                        .put("headers", headers(scope.getJSONObject("headers"))));
+                JSONObject entry = new JSONObject().put("url", url(scope, "url"))
+                        .put("headers", headers(scope.getJSONObject("headers")));
+                if (scope.has("segment")) entry.put("segment", flag(scope, "segment"));
+                clean.put(entry);
             }
             result.put("scopes", clean);
         }

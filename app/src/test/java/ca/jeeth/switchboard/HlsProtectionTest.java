@@ -18,8 +18,10 @@ public class HlsProtectionTest {
         HlsProtection state = new HlsProtection();
         state.inspect("#EXTM3U\n#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES,KEYFORMAT=\"com.widevine\",URI=\"x\"\n"
                 + "#EXT-X-STREAM-INF:BANDWIDTH=100\nclear.m3u8\n");
-        assertEquals("Widevine", state.scheme());
+        assertEquals("Widevine", state.sessionHint());
+        assertEquals("", state.scheme());
         state.inspect("#EXTM3U\n#EXTINF:5,\nclear.ts\n");
+        assertEquals("clear", state.scheme());
     }
 
     @Test public void identitySampleAesAndProviderKeysHaveDifferentDiagnoses() {

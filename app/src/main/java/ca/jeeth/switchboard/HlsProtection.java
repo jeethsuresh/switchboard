@@ -8,9 +8,10 @@ import java.util.regex.*;
 @androidx.media3.common.util.UnstableApi
 final class HlsProtection {
     private static final Pattern ATTRIBUTE = Pattern.compile("([A-Z0-9-]+)=(?:\"([^\"]*)\"|([^,]*))");
-    private volatile String scheme = "";
+    private volatile String scheme = "", hint = "";
 
     String scheme() { return scheme; }
+    String sessionHint() { return hint; }
 
     private static String classify(String line) {
         Matcher matcher = ATTRIBUTE.matcher(line);
@@ -27,20 +28,22 @@ final class HlsProtection {
             return "unknown";
         }
         if (format.equals("com.apple.streamingkeydelivery")) return "FairPlay";
-        if (format.equals("com.widevine") || format.equals("urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")) return "Widevine";
+        if (format.equals("com.widevine") || format.equals("com.widevine.alpha") || format.equals("urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed")) return "Widevine";
         if (format.equals("com.microsoft.playready") || format.equals("urn:uuid:9a04f079-9840-4286-ab92-e65be0885f95")) return "PlayReady";
         return "DRM";
     }
 
-    void inspect(String manifest) throws IOException {
+    synchronized void inspect(String manifest) throws IOException {
         // SESSION-KEY is a preload hint. A master can advertise protected and clear alternatives.
         // Only reject encryption required by the selected rendition, before reading its segments.
         String required = "clear";
+        boolean media = false;
         try (BufferedReader lines = new BufferedReader(new StringReader(manifest))) {
             String line;
             while ((line = lines.readLine()) != null) {
+                if (line.startsWith("#EXTINF:") || line.startsWith("#EXT-X-TARGETDURATION:")) media = true;
                 if (line.startsWith("#EXT-X-SESSION-KEY:")) {
-                    if (scheme.isEmpty()) scheme = classify(line);
+                    if (hint.isEmpty()) hint = classify(line);
                 } else if (line.startsWith("#EXT-X-KEY:")) {
                     String value = classify(line);
                     if (value.equals("clear")) required = "clear";
@@ -54,6 +57,7 @@ final class HlsProtection {
             }
         }
         observe(required);
+        if (media && scheme.isEmpty()) scheme = "clear";
     }
 
     private void observe(String value) throws PlaybackIssue {

@@ -25,9 +25,11 @@ final class HlsRequests implements HlsDataSourceFactory {
 
     static Response checked(Interceptor.Chain chain, String resource) throws IOException {
         boolean key = resource.equals("key");
+        PlaybackSession.Resource role = key ? PlaybackSession.Resource.KEY
+                : resource.equals("segment") ? PlaybackSession.Resource.SEGMENT : PlaybackSession.Resource.PLAYLIST;
         Response result = null;
         try {
-            result = chain.proceed(chain.request());
+            result = chain.proceed(chain.request().newBuilder().tag(PlaybackSession.Resource.class, role).build());
             int status = result.code();
             if (!result.isSuccessful() && (key || status == 401 || status == 403 || status == 410))
                 throw PlaybackIssue.http(status, resource);

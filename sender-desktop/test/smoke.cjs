@@ -62,10 +62,12 @@ const assert=require('node:assert/strict');const http=require('node:http');const
   assert.equal(plays[2].headers.Cookie,'playlist=cookie1');assert.equal(plays[2].headers.Referer,base+'/watch');
   assert.equal(plays[2].scopes.find(s=>s.url===base+'/keys/key').headers.Cookie,'key=key1');
   assert.equal(plays[2].scopes.some(s=>s.url===base+'/unrelated.mp4'),false);
+  assert.deepEqual(plays[2].scopes.filter(s=>'segment' in s).map(s=>[s.url,s.segment]),[[base+'/chunks/1.ts',true]]);
   assert.equal(renewals.length,1);assert.equal(polls,1);assert.equal(loads,2);
   assert.equal(renewals[0].playId,plays[2].requestId);assert.equal(renewals[0].renewalId,'challenge');
   assert.equal(renewals[0].url,base+'/stream/master?sig=2');assert.equal(renewals[0].headers.Cookie,'playlist=cookie2');
   assert.equal(renewals[0].scopes.find(s=>s.url===base+'/keys/key').headers.Cookie,'key=key2');
+  assert.deepEqual(renewals[0].scopes.filter(s=>'segment' in s).map(s=>[s.url,s.segment]),[[base+'/chunks/1.ts',true]]);
   assert.doesNotMatch(fs.readFileSync(path.join(data,'receiver.json'),'utf8'),/sig=|cookie1|cookie2|key1|key2|master|chunks|watch/);
   await browser.close();await page.getByRole('button',{name:'Forget',exact:true}).click();await page.getByText('TV forgotten.').waitFor();
   console.log('Electron smoke: pairing, original URLs, controls, HTML5 detection, scoped HLS grants, automatic renewal, remote isolation, and forgetting passed.');

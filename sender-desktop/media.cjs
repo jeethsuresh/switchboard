@@ -203,8 +203,8 @@ class MediaCatalog {
     }
     const priority = {key:0, playlist:1, audioPlaylist:1, segment:2};
     extras.sort((a,b) => priority[a.role] - priority[b.role]);
-    for (const {record} of extras) {
-      const scope = {url:record.url, headers:headersFor(record)};
+    for (const {record, role} of extras) {
+      const scope = {url:record.url, headers:headersFor(record), ...(role === 'segment' ? {segment:true} : {})};
       if (bodyFits({...body, scopes:[...scopes, scope]})) scopes.push(scope);
       if (scopes.length === 12) break;
     }

@@ -40,9 +40,10 @@ resend. The QR page cannot read another tab's session.
 For detected HLS, each play gets its own in-memory session. The sender supplies the
 selected request and up to twelve linked resources it observed, within the 16 KiB limit.
 Android looks up cookies only for observed resources on the page's own origin and
-uses exposed request headers for other origins. The TV selects the exact resource or
-most specific matching directory within the same scheme, host and port on every request
-and redirect. The source user agent can follow the stream. Cookies, origin and referrer
+uses exposed request headers for other origins. The TV rechecks scheme, host and port at each request and redirect. Extra key and
+playlist credentials match their exact URL, including the query. Segment scopes can
+cover other media segments in the same directory. The primary stream context applies
+within the original directory when no more specific scope matches. The source user agent can follow the stream. Cookies, origin and referrer
 stay scoped. New server cookies are isolated by origin and honor path, expiry and Secure.
 A new grant replaces the previous headers and scopes, including omitted fields.
 
@@ -134,7 +135,7 @@ The receiver and sender website listen while the TV service is running, on TCP 8
 | `GET /v1/status` | Bearer | `{state,error,errorCode,encryption,positionSeconds,title,url,resolver,renewals,…}` with hostname only in `url`; accepted playback requests may subsequently fail |
 
 Set `direct:true`, `renewable:true` and `pageUrl` for sender-assisted playback. Each scope is
-`{url,headers}`. The accepted sender headers are `User-Agent`, `Referer`, `Origin` and `Cookie`.
+`{url,headers,segment?}`. Only an observed segment should carry `segment:true`. The accepted sender headers are `User-Agent`, `Referer`, `Origin` and `Cookie`.
 The receiver validates the grant and reads the body in memory. No renewal IDs or grant
 fields appear in shared status. Older clients can continue sending a page or a direct link.
 

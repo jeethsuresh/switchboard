@@ -18,6 +18,7 @@ final class RenewalBroker {
         final String key = UUID.randomUUID().toString();
         final Participants.Session owner;
         final String playId;
+        final boolean renewable;
         final URI origin;
         long lastPoll;
         Challenge challenge;
@@ -25,6 +26,7 @@ final class RenewalBroker {
         Play(Participants.Session owner, JSONObject play) {
             this.owner = owner;
             playId = play.getString("requestId");
+            renewable = play.optBoolean("renewable");
             URI media = URI.create(play.getString("url"));
             // Never retain the original signed path or query in the broker.
             origin = URI.create(media.getScheme() + "://" + media.getRawAuthority());
@@ -53,9 +55,13 @@ final class RenewalBroker {
 
     synchronized void start(Participants.Session owner, JSONObject play) {
         clear();
-        if (play.optBoolean("renewable") && participants.active(owner)) {
+        JSONObject headers = play.optJSONObject("headers");
+        if (play.optBoolean("renewable") || play.has("scopes") || (headers != null && headers.length() > 0)
+                || (play.optBoolean("direct") && play.has("pageUrl"))) {
+            // Even a nonrenewable detected URL may have a signed path or carry browser cookies.
             current = new Play(owner, play);
-            play.put("_renewalKey", current.key);
+            play.put("_pendingKey", current.key);
+            if (current.renewable) play.put("_renewalKey", current.key);
         }
     }
 
@@ -72,9 +78,13 @@ final class RenewalBroker {
         if (current != null && current.key.equals(key)) clear();
     }
 
-    synchronized boolean canRenew(String key) {
+    synchronized boolean authorized(String key) {
         prune();
         return current != null && current.key.equals(key);
+    }
+
+    synchronized boolean canRenew(String key) {
+        return authorized(key) && current.renewable;
     }
 
     synchronized boolean matches(Participants.Session sender, String playId) {
@@ -83,7 +93,7 @@ final class RenewalBroker {
     }
 
     synchronized JSONObject poll(Participants.Session sender, String playId) {
-        boolean active = matches(sender, playId);
+        boolean active = matches(sender, playId) && current.renewable;
         JSONObject response = new JSONObject().put("active", active);
         if (active) {
             current.lastPoll = System.nanoTime();

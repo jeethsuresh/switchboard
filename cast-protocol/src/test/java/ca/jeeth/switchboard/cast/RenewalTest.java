@@ -35,8 +35,10 @@ public class RenewalTest {
         public String get(String key) { return saved.getOrDefault(key, ""); }
         public void put(String key, String value) { saved.put(key, value); }
     };
+    private final AtomicLong sessionChanges = new AtomicLong();
     private final ReceiverServer server = new ReceiverServer(0, storage, new ReceiverServer.Commands() {
         public void accept(JSONObject request) { commands.add(request); }
+        public void sessionsChanged() { sessionChanges.incrementAndGet(); }
         public JSONObject status() { return new JSONObject().put("state", "waiting"); }
     });
     private String base, owner, peer;
@@ -68,6 +70,7 @@ public class RenewalTest {
         assertEquals(result.body(), expected, result.statusCode());
         assertFalse(result.body().contains("private-value"));
         assertFalse(result.body().contains("_renewalKey"));
+        assertFalse(result.body().contains("_pendingKey"));
         return new JSONObject(result.body());
     }
 
@@ -210,6 +213,61 @@ public class RenewalTest {
         assertFalse(server.canRenew(fresh));
     }
 
+    @Test public void pendingCredentialsCannotOutliveTheSendingSessionOrBeReplayedOnRejoin() throws Exception {
+        begin();
+        JSONObject renewable = commands.get(0);
+        assertTrue(server.canDispatch(renewable));
+        call(200, owner, "/v1/participants", new JSONObject().put("command", "leave"));
+        owner = join("alice-sender");
+        assertFalse(server.canDispatch(renewable));
+        assertEquals(1, sessionChanges.get());
+
+        JSONObject direct = play().put("renewable", false).put("_pendingKey", "forged");
+        direct.remove("pageUrl");
+        direct.remove("scopes");
+        call(202, owner, "/v1/play", direct);
+        JSONObject unplayed = commands.get(1);
+        assertNotEquals("forged", unplayed.getString("_pendingKey"));
+        assertFalse(unplayed.has("_renewalKey"));
+        assertFalse(call(200, owner, POLL, null).getBoolean("active"));
+        assertTrue(server.canDispatch(unplayed));
+        server.removeParticipant("other-sender");
+        assertTrue(server.canDispatch(unplayed));
+        server.removeParticipant("alice-sender");
+        assertFalse(server.canDispatch(unplayed));
+        assertEquals(3, sessionChanges.get());
+
+        owner = join("alice-sender");
+        JSONObject scoped = play().put("renewable", false);
+        scoped.remove("headers");
+        scoped.remove("pageUrl");
+        call(202, owner, "/v1/play", scoped);
+        JSONObject pending = commands.get(2);
+        assertTrue(server.canDispatch(pending));
+        server.revoke();
+        assertFalse(server.canDispatch(pending));
+        assertTrue(server.canDispatch(new JSONObject().put("command", "queue-added")));
+        assertEquals(4, sessionChanges.get());
+    }
+
+    @Test public void pendingMediaTimeoutCannotCancelAReplacementOrBlockOrdinaryCommands() throws Exception {
+        call(202, owner, "/v1/play", play().put("renewable", false));
+        JSONObject pending = commands.get(0);
+        assertTrue(server.canDispatch(pending));
+        call(202, peer, "/v1/play", play());
+        JSONObject current = commands.get(1);
+        assertFalse(server.canDispatch(pending));
+        server.endRenewal(pending.getString("_pendingKey"));
+        assertTrue(server.canDispatch(current));
+        server.endRenewal(current.getString("_pendingKey"));
+        assertFalse(server.canDispatch(current));
+        assertFalse(call(200, peer, POLL, null).getBoolean("active"));
+        call(202, peer, "/v1/play", new JSONObject().put("url", "https://media.example/movie")
+                .put("requestId", "standard").put("headers", new JSONObject()));
+        server.revoke();
+        assertTrue(server.canDispatch(commands.get(2)));
+    }
+
     @Test public void expiryUsesSessionIdentityWithoutExtendingTheTokenLifetime() throws Exception {
         AtomicLong now = new AtomicLong();
         Participants people = new Participants(storage, now::get);
@@ -226,6 +284,12 @@ public class RenewalTest {
         String fresh = people.join(profile, null).getString("token");
         assertFalse(broker.matches(people.authenticateSession("Bearer " + fresh), "first"));
         assertFalse(broker.canRenew(key));
+        assertFalse(broker.authorized(request.getString("_pendingKey")));
+        JSONObject direct = play().put("renewable", false);
+        broker.start(people.authenticateSession("Bearer " + fresh), direct);
+        assertTrue(broker.authorized(direct.getString("_pendingKey")));
+        now.addAndGet(120000);
+        assertFalse(broker.authorized(direct.getString("_pendingKey")));
     }
 
     @Test public void timeoutInterruptionAndShutdownDiscardInFlightResponses() throws Exception {
