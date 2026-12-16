@@ -5,7 +5,6 @@ import org.json.*;
 import java.io.*;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.security.*;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -18,6 +17,7 @@ public final class ReceiverServer extends NanoHTTPD {
     private final Commands commands;
     private final Participants participants;
     private final PlaylistLibrary playlists;
+    private final RenewalBroker renewals;
     private final Set<String> requests = new LinkedHashSet<>();
     public final String id;
     private final SharedQueue queue;
@@ -30,6 +30,7 @@ public final class ReceiverServer extends NanoHTTPD {
         id=saved.isEmpty()?UUID.randomUUID().toString():saved;
         storage.put("id", id);
         participants=new Participants(storage);playlists=new PlaylistLibrary(storage);queue=new SharedQueue(storage);
+        renewals=new RenewalBroker(participants);
         // Bound simultaneous sockets and reject excess work rather than spawning unlimited threads.
         setAsyncRunner(new AsyncRunner() {
             final Set<ClientHandler> clients=ConcurrentHashMap.newKeySet();
@@ -39,9 +40,20 @@ public final class ReceiverServer extends NanoHTTPD {
             public void closeAll() { for(ClientHandler c:clients)c.close(); clients.clear();pool.shutdownNow(); }
         });
     }
-    public void revoke(){participants.clear();}
+    @Override public void stop(){revoke();super.stop();}
+    public void revoke(){
+        synchronized(requests){participants.clear();renewals.clear();requests.clear();}
+    }
+    /** The player uses only the TV-issued _renewalKey, never the sender's reusable request ID. */
+    public boolean canRenew(String key){return renewals.canRenew(key);}
+    public JSONObject awaitRenewal(String key,long timeoutMs) throws InterruptedException {
+        return renewals.await(key,timeoutMs);
+    }
+    public void endRenewal(String key){renewals.end(key);}
     public JSONObject participants(){return participants.snapshot(null);}
-    public void removeParticipant(String id){participants.remove(id);}
+    public void removeParticipant(String id){
+        synchronized(requests){participants.remove(id);renewals.prune();}
+    }
     public long queueRevision(){return queue.revision();}
     public long playlistRevision(){return playlists.revision();}
     public long participantRevision(){return participants.revision();}
@@ -53,7 +65,9 @@ public final class ReceiverServer extends NanoHTTPD {
     private JSONObject applyQueue(JSONObject body){
         if(body.optString("command").equals("play")){
             if(!body.has("revision"))throw new SharedQueue.Conflict();
-            commands.accept(queue.takeSelected(body.getString("id"),body.getLong("revision")));
+            JSONObject selected=queue.takeSelected(body.getString("id"),body.getLong("revision"));
+            renewals.clear();
+            commands.accept(selected);
         }else{queue.mutate(body);if(body.optString("command").equals("add"))commands.accept(new JSONObject().put("command","queue-added"));}
         return queue.snapshot();
     }
@@ -63,12 +77,16 @@ public final class ReceiverServer extends NanoHTTPD {
         else if(action.equals("play-item")){
             selected=body.getString("playlistId");JSONArray videos=playlists.copy(selected,body.getLong("revision"));JSONObject chosen=null;
             for(int i=0;i<videos.length();i++)if(videos.getJSONObject(i).getString("id").equals(body.getString("id")))chosen=videos.getJSONObject(i);
-            if(chosen==null)throw new IllegalArgumentException("Video no longer exists");commands.accept(chosen.put("command","play"));
+            if(chosen==null)throw new IllegalArgumentException("Video no longer exists");
+            renewals.clear();
+            commands.accept(chosen.put("command","play"));
         }
         else if(action.equals("play")||action.equals("append")){
             selected=body.getString("playlistId");JSONArray videos=playlists.copy(selected,body.getLong("revision"));
             if(videos.length()==0)throw new IllegalArgumentException("This playlist is empty");
-            queue.copyFrom(videos,action.equals("append"));commands.accept(new JSONObject().put("command",action.equals("play")?"next":"queue-added"));
+            queue.copyFrom(videos,action.equals("append"));
+            if(action.equals("play"))renewals.clear();
+            commands.accept(new JSONObject().put("command",action.equals("play")?"next":"queue-added"));
         }else selected=playlists.mutate(body);
         JSONObject result=playlists.summary();if(!selected.isEmpty())result.put("playlist",playlists.detail(selected));return result;
     }
@@ -136,8 +154,16 @@ public final class ReceiverServer extends NanoHTTPD {
             if("cross-site".equals(session.getHeaders().get("sec-fetch-site")))return error(Response.Status.FORBIDDEN,"Open the sender address shown on the TV");
             if(session.getMethod()==Method.GET && path.equals("/v1/info"))
                 return json(Response.Status.OK,new JSONObject().put("protocol",1).put("id",id).put("name","Switchboard TV"));
-            String participant=participants.authenticate(session.getHeaders().get("authorization"));
-            boolean authenticated=participant!=null;
+            Participants.Session sender=participants.authenticateSession(session.getHeaders().get("authorization"));
+            boolean authenticated=sender!=null;
+            String participant=authenticated?sender.id:null;
+            if(session.getMethod()==Method.GET && path.equals("/v1/renewal")) {
+                if(!authenticated)return error(Response.Status.UNAUTHORIZED,"Join this TV first");
+                List<String> playIds=session.getParameters().get("playId");
+                if(playIds==null || playIds.size()!=1 || !playIds.get(0).matches("[a-zA-Z0-9._-]{1,80}"))
+                    return error(Response.Status.BAD_REQUEST,"Invalid play ID");
+                return json(Response.Status.OK,renewals.poll(sender,playIds.get(0)));
+            }
             if(session.getMethod()==Method.GET && path.equals("/v1/session"))
                 return authenticated?json(Response.Status.OK,new JSONObject().put("status",commands.status()).put("queue",queue.snapshot()).put("library",playlists.summary()).put("people",participants.snapshot(participant))):error(Response.Status.UNAUTHORIZED,"Join this TV first");
             if(session.getMethod()==Method.GET && path.equals("/v1/participants"))
@@ -148,48 +174,90 @@ public final class ReceiverServer extends NanoHTTPD {
                 return authenticated?json(Response.Status.OK,commands.status()):error(Response.Status.UNAUTHORIZED,"Join this TV first");
             if(session.getMethod()==Method.GET && path.equals("/v1/queue"))
                 return authenticated?json(Response.Status.OK,queue.snapshot()):error(Response.Status.UNAUTHORIZED,"Join this TV first");
-            if(session.getMethod()!=Method.POST || !(path.equals("/v1/join")||path.equals("/v1/participants")||path.equals("/v1/playlists")||path.equals("/v1/pair")||path.equals("/v1/play")||path.equals("/v1/control")||path.equals("/v1/queue")))
+            if(session.getMethod()!=Method.POST || !(path.equals("/v1/join")||path.equals("/v1/participants")||path.equals("/v1/playlists")||path.equals("/v1/pair")||path.equals("/v1/play")||path.equals("/v1/control")||path.equals("/v1/queue")||path.equals("/v1/renewal")))
                 return error(Response.Status.NOT_FOUND,"Unknown endpoint");
             if(!path.equals("/v1/pair")&&!path.equals("/v1/join")&&!authenticated)return error(Response.Status.UNAUTHORIZED,"Join this TV first");
             int length=Integer.parseInt(session.getHeaders().getOrDefault("content-length","0"));
             if(length<2||length>16384||session.getHeaders().containsKey("transfer-encoding"))return error(Response.Status.BAD_REQUEST,"Invalid request size");
-            if(!session.getHeaders().getOrDefault("content-type","").startsWith("application/json"))return error(Response.Status.UNSUPPORTED_MEDIA_TYPE,"JSON required");
-            Map<String,String> files=new HashMap<>();session.parseBody(files);
-            JSONObject body=new JSONObject(files.getOrDefault("postData","{}"));
-            if(path.equals("/v1/pair")||path.equals("/v1/join"))return json(Response.Status.OK,participants.join(body,participant).put("id",id).put("protocol",1));
-            if(path.equals("/v1/participants")){
-                if(!body.optString("command").equals("leave"))throw new IllegalArgumentException("Unknown participant action");participants.remove(participant);return json(Response.Status.OK,new JSONObject().put("left",true));
+            String type=session.getHeaders().getOrDefault("content-type","").split(";",2)[0].trim();
+            if(!type.equalsIgnoreCase("application/json"))return error(Response.Status.UNSUPPORTED_MEDIA_TYPE,"JSON required");
+            // NanoHTTPD.parseBody spills bodies >= 1 KiB to disk, including session cookies.
+            byte[] data=new byte[length];
+            new DataInputStream(session.getInputStream()).readFully(data);
+            JSONObject body=new JSONObject(new String(data,StandardCharsets.UTF_8));
+            if(path.equals("/v1/pair")||path.equals("/v1/join")){
+                synchronized(participants){
+                    JSONObject joined=participants.join(body,participants.active(sender)?participant:null);
+                    return json(Response.Status.OK,joined.put("id",id).put("protocol",1));
+                }
             }
-            String requestId=body.getString("requestId");if(requestId.length()>80||requestId.isEmpty())throw new IllegalArgumentException();
+            // The session may have been revoked while the HTTP body was in flight.
+            if(!participants.active(sender))return error(Response.Status.UNAUTHORIZED,"Join this TV first");
+            if(path.equals("/v1/renewal")){
+                if(!renewals.answer(sender,body))return error(Response.Status.CONFLICT,"Renewal unavailable");
+                return json(Response.Status.OK,new JSONObject().put("accepted",true));
+            }
+            if(path.equals("/v1/participants")){
+                if(!body.optString("command").equals("leave"))throw new IllegalArgumentException("Unknown participant action");
+                synchronized(requests){
+                    synchronized(participants){if(participants.active(sender))participants.remove(participant);}
+                    renewals.prune();
+                }
+                return json(Response.Status.OK,new JSONObject().put("left",true));
+            }
+            String requestId=PlaybackRequest.text(body,"requestId",80);
+            if(requestId.isEmpty())throw new IllegalArgumentException();
+            String requestKey=sender.requestPrefix+path+":"+requestId;
             if(path.equals("/v1/queue")||path.equals("/v1/playlists")){
-                synchronized(requests){JSONObject result;
-                    if(!requests.contains(requestId)){
+                if(body.has("scopes") || body.has("renewable"))throw new IllegalArgumentException("Send session media directly");
+                synchronized(requests){
+                    if(!participants.active(sender))return error(Response.Status.UNAUTHORIZED,"Join this TV first");
+                    JSONObject result;
+                    if(!requests.contains(requestKey)){
                         if(body.optString("command").equals("add"))tag(body,participant);
                         result=path.equals("/v1/queue")?applyQueue(body):applyPlaylist(body);
-                        requests.add(requestId);if(requests.size()>64)requests.remove(requests.iterator().next());
+                        requests.add(requestKey);if(requests.size()>64)requests.remove(requests.iterator().next());
                     }else result=path.equals("/v1/queue")?queue.snapshot():playlists.summary();
                     return json(Response.Status.OK,result);
                 }
             }
             if(path.equals("/v1/play")) {
-                body.put("url",MediaUrl.require(body.getString("url")));
-                if(body.has("pageUrl"))body.put("pageUrl",MediaUrl.require(body.getString("pageUrl")));
-                JSONObject headers=body.optJSONObject("headers");
-                if(headers!=null) { if(headers.length()>4)throw new IllegalArgumentException();
-                    Iterator<String> keys=headers.keys();while(keys.hasNext()) { String k=keys.next();String v=headers.getString(k);
-                        if(!k.matches("(?i)User-Agent|Referer|Origin|Cookie")||v.length()>8192||v.contains("\r")||v.contains("\n"))throw new IllegalArgumentException();
-                    }
+                body=PlaybackRequest.play(body,requestId);
+                tag(body,participant);
+            } else {
+                String command=body.getString("command");
+                if(!Arrays.asList("pause","resume","stop","seek","seek-relative","next").contains(command))throw new IllegalArgumentException();
+                JSONObject control=new JSONObject().put("command",command).put("requestId",requestId);
+                if(command.startsWith("seek")){
+                    double seconds=body.getDouble("seconds");
+                    if(!Double.isFinite(seconds) || (command.equals("seek") ? seconds<0 : Math.abs(seconds)>600))
+                        throw new IllegalArgumentException();
+                    control.put("seconds",seconds);
                 }
-                tag(body,participant);body.put("command","play");
-            } else if(!Arrays.asList("pause","resume","stop","seek","seek-relative","next").contains(body.optString("command")))throw new IllegalArgumentException();
-            if(body.optString("command").equals("seek")&&(body.getDouble("seconds")<0||!Double.isFinite(body.getDouble("seconds"))))throw new IllegalArgumentException();
-            if(body.optString("command").equals("seek-relative")&&(!Double.isFinite(body.getDouble("seconds"))||Math.abs(body.getDouble("seconds"))>600))throw new IllegalArgumentException();
-            synchronized(requests) { if(!requests.contains(requestId)) { commands.accept(body);requests.add(requestId);if(requests.size()>64)requests.remove(requests.iterator().next()); } }
+                body=control;
+            }
+            synchronized(requests) {
+                // Leave, removal and revocation take the same lock. A slow request from an old
+                // session must not displace a new video after the sender has been removed.
+                if(!participants.active(sender))return error(Response.Status.UNAUTHORIZED,"Join this TV first");
+                boolean play=path.equals("/v1/play");
+                if(!requests.contains(requestKey) && !(play && renewals.matches(sender,requestId))) {
+                    if(play)renewals.start(sender,body);
+                    else if("stop".equals(body.getString("command")) || "next".equals(body.getString("command")))renewals.clear();
+                    commands.accept(body);
+                    requests.add(requestKey);
+                    if(requests.size()>64)requests.remove(requests.iterator().next());
+                }
+            }
             return json(Response.Status.ACCEPTED,new JSONObject().put("accepted",true).put("requestId",requestId));
         } catch(Participants.ExistingIdentity changed) { return error(Response.Status.CONFLICT,changed.getMessage()); }
         catch(PlaylistLibrary.Conflict changed) { return error(Response.Status.CONFLICT,changed.getMessage()); }
         catch(SharedQueue.Conflict changed) { return error(Response.Status.CONFLICT,changed.getMessage()); }
-        catch(IllegalArgumentException invalid) { return error(Response.Status.BAD_REQUEST,invalid.getMessage()==null?"Invalid request":invalid.getMessage()); }
+        catch(IllegalArgumentException invalid) {
+            if ("/v1/play".equals(session.getUri()) || "/v1/renewal".equals(session.getUri()))
+                return error(Response.Status.BAD_REQUEST,"Invalid media request");
+            return error(Response.Status.BAD_REQUEST,invalid.getMessage()==null?"Invalid request":invalid.getMessage());
+        }
         catch(Exception e) { return error(Response.Status.BAD_REQUEST,"Invalid request"); }
     }
 }

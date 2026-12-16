@@ -21,12 +21,21 @@ public final class Participants {
         public ExistingIdentity() { super("This sender is already joined. Use its current token or join with a new identity."); }
     }
 
+    /** Identity for one token lifetime, distinct even if a sender reuses a client ID. */
+    static final class Session {
+        final String id;
+        final String requestPrefix = java.util.UUID.randomUUID() + ":";
+        Session(String id) { this.id = id; }
+    }
+
     private static final class Person {
+        final Session session;
         String name;
         final String token;
         long seen;
 
-        Person(String name, String token, long seen) {
+        Person(String id, String name, String token, long seen) {
+            this.session = new Session(id);
             this.name = name;
             this.token = token;
             this.seen = seen;
@@ -58,7 +67,18 @@ public final class Participants {
         return revision;
     }
 
-    public synchronized String authenticate(String auth) {
+    public String authenticate(String auth) {
+        Session session = authenticateSession(auth);
+        return session == null ? null : session.id;
+    }
+
+    synchronized boolean active(Session session) {
+        expire(clock.getAsLong());
+        Person person = session == null ? null : people.get(session.id);
+        return person != null && person.session == session;
+    }
+
+    synchronized Session authenticateSession(String auth) {
         long now = clock.getAsLong();
         expire(now);
         if (auth == null || !auth.startsWith("Bearer ")) return null;
@@ -67,7 +87,7 @@ public final class Participants {
             Person person = entry.getValue();
             if (MessageDigest.isEqual(person.token.getBytes(StandardCharsets.UTF_8), token)) {
                 person.seen = now;
-                return entry.getKey();
+                return person.session;
             }
         }
         return null;
@@ -88,7 +108,7 @@ public final class Participants {
             if (people.size() >= LIMIT) throw new IllegalArgumentException("The TV has 32 active participants.");
             byte[] bytes = new byte[32];
             random.nextBytes(bytes);
-            person = new Person(name, Base64.getUrlEncoder().withoutPadding().encodeToString(bytes), now);
+            person = new Person(id, name, Base64.getUrlEncoder().withoutPadding().encodeToString(bytes), now);
             people.put(id, person);
         }
         person.name = name;

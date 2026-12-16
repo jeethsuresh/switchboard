@@ -33,7 +33,7 @@
   async function refresh(){if(!token||checking)return;checking=true;const version=authVersion;
     try{const session=await api('/v1/session');if(version!==authVersion)return;const self=session.people.self;
       name=self.name;needsName=!!self.needsName;save();if(document.activeElement!==$('display-name'))$('display-name').value=name;
-      const current=session.status,labels={waiting:'Waiting for a video.',pending:'Open Streaming on the TV to play the pending video.',resolving:'Opening your video…',buffering:'Buffering…',playing:'Playing',paused:'Paused',ended:'Video finished.',error:'Playback failed.'};
+      const current=session.status,labels={waiting:'Waiting for a video.',pending:'Open Streaming on the TV to play the pending video.',resolving:'Opening your video…',renewing:'Refreshing the stream…',buffering:'Buffering…',playing:'Playing',paused:'Paused',ended:'Video finished.',error:'Playback failed.'};
       const seconds=Math.max(0,Math.floor(Number(current.positionSeconds)||0)),position=['playing','paused'].includes(current.state)?current.live?' · Live':` · ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`:'';
       $('playback').textContent=(labels[current.state]||'TV ready.')+position+(current.error?` ${current.error}`:'');$('current-title').textContent=current.title||current.url||'';$('current-sender').textContent=current.senderName?`From ${current.senderName}`:'';
       renderQueue(session.queue);renderLibrary(session.library);renderPeople(session.people);
