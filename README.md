@@ -1,4 +1,4 @@
-# Switchboard TV 0.7.1
+# Switchboard TV 0.8.0
 
 Lightweight native Android TV launcher for the TCL 65Q651G-CA (2024). Version 0.5.0 was installed and validated on the owner's Android 12 / API 31 TV. See [PLAYBACK_VALIDATION.md](PLAYBACK_VALIDATION.md) for physical playback, controls and startup measurements. The launcher uses local icons, app history and shared Watch Next metadata with cached show artwork. No launcher ads, analytics or background polling. Version 0.6.0 adds English-first audio, audio/CC selection and renewable stream extraction. Version 0.7.0 keeps the sender available in the background and adds timed player controls. PiP is optional experimental code, parked outside the normal launcher flow.
 
@@ -11,6 +11,11 @@ for fresh extraction and native TV playback, with SponsorBlock for YouTube VOD a
 filtering of marked Twitch ad segments. Native senders also detect underlying HTML5 and
 legacy Flash-hosted media URLs. See [STREAMING.md](STREAMING.md) for installation,
 protocol, build commands, supported formats, and playback/advertising limitations.
+
+For websites that require a session, use **Switchboard Send 0.4.0 → Browse for video**.
+Start the video, choose **Adaptive HLS** when available, and leave the page open for
+link renewal. The TV handles standard AES-128 HLS. If a site requires a DRM license,
+use its TV app. See [website playback and troubleshooting](STREAMING.md#website-playback-and-troubleshooting).
 
 The browser sender also has a **shared queue**: joined viewers can add, reorder,
 remove and play queued videos. The TV saves pending original URLs and automatically

@@ -28,7 +28,7 @@ jobs:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
       - run: bash tests/run-tests.sh
-      - run: ./gradlew :cast-protocol:test :app:testDebugUnitTest :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
+      - run: ./gradlew :cast-protocol:test :app:testDebugUnitTest :sender-android:testDebugUnitTest :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
       - uses: actions/upload-artifact@v4
         with:
           name: switchboard-android

@@ -4,7 +4,8 @@ import android.content.Context;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
 import android.net.Uri;
-import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import okhttp3.OkHttpClient;
 import androidx.media3.exoplayer.source.*;
 import androidx.media3.exoplayer.hls.HlsMediaSource;
 import com.yausername.youtubedl_android.*;
@@ -44,7 +45,8 @@ final class StreamResolver {
         final MediaSource source;
         final SponsorSegments segments;
         final boolean sponsorAvailable;
-        Result(JSONObject info,MediaSource source,SponsorSegments segments,boolean available) {this.info=info;this.source=source;this.segments=segments;this.sponsorAvailable=available;}
+        final HlsProtection protection;
+        Result(JSONObject info,MediaSource source,SponsorSegments segments,boolean available,HlsProtection protection) {this.protection=protection;this.info=info;this.source=source;this.segments=segments;this.sponsorAvailable=available;}
     }
     static Result resolve(Context context,JSONObject request,String processId) throws Exception {
         String url=MediaUrl.require(request.optBoolean("_refresh")?request.optString("pageUrl",request.getString("url")):request.getString("url"));
@@ -64,16 +66,17 @@ final class StreamResolver {
             }
             audioChoices(info);
             videoChoices(info);
-            if(request.optJSONObject("headers")==null&&!info.optBoolean("_cacheHit"))remember(url,info);
+            if(request.optJSONObject("headers")==null&&!info.optBoolean("_cacheHit")&&!info.optString("_resolver").equals("html-browser")) remember(url,info);
             info.put("_resolveMs",SystemClock.elapsedRealtime()-start);
         }
-        MediaSource media=media(context,info,request,request.optString("_audioId"),request.optInt("_videoHeight"));
+        HlsProtection protection = new HlsProtection();
+        MediaSource media=media(context,info,request,request.optString("_audioId"),request.optInt("_videoHeight"),protection);
         List<double[]> ranges=new ArrayList<>();boolean available=true;
         if(!info.optBoolean("is_live")&&info.optString("extractor_key").equalsIgnoreCase("Youtube")&&request.optBoolean("sponsorBlock",true)) {
             try { ranges=segments(info.getString("id"), info.optDouble("duration",0)); }
             catch(Exception unavailable){available=false;}
         }
-        return new Result(info,media,new SponsorSegments(ranges),available);
+        return new Result(info,media,new SponsorSegments(ranges),available,protection);
     }
     private static void audioChoices(JSONObject info)throws Exception{
         if(info.has("available_audio"))return;JSONArray selected=info.optJSONArray("requested_formats"),all=info.optJSONArray("formats");if(selected==null||all==null)return;
@@ -131,9 +134,18 @@ final class StreamResolver {
     }
 
     static MediaSource media(Context context, JSONObject info, JSONObject request, String audioId, int videoHeight) throws Exception {
+        return media(context, info, request, audioId, videoHeight, new HlsProtection());
+    }
+
+    private static MediaSource media(Context context, JSONObject info, JSONObject request, String audioId,
+                                     int videoHeight, HlsProtection protection) throws Exception {
         JSONObject headers = request.optJSONObject("headers");
+        JSONArray scopes = request.optJSONArray("scopes");
         // Cookies selected for the originally detected CDN must never be forwarded to a new grant.
-        if (request.optBoolean("_refresh") && request.has("pageUrl")) headers = null;
+        if (request.optBoolean("_refresh") && request.has("pageUrl")) {
+            headers = null;
+            scopes = null;
+        }
         JSONArray formats = info.optJSONArray("requested_formats");
         JSONArray audioChoices = info.optJSONArray("available_audio");
         JSONObject audio = null;
@@ -144,7 +156,7 @@ final class StreamResolver {
             }
         }
         JSONObject video = YoutubeQuality.select(YoutubeQuality.options(info), videoHeight);
-        if (formats == null) return source(context, video == null ? info : video, headers, request.optString("mime"), captions(info));
+        if (formats == null) return source(context, video == null ? info : video, headers, scopes, request.optString("mime"), captions(info), protection);
 
         int videoIndex = YoutubeQuality.videoIndex(formats);
         List<MediaSource> sources = new ArrayList<>();
@@ -152,7 +164,7 @@ final class StreamResolver {
             JSONObject format = formats.getJSONObject(i);
             if (i == videoIndex && video != null) format = video;
             else if (audio != null && format.has("audioId")) format = audio;
-            sources.add(source(context, format, headers, "", i == 0 ? captions(info) : Collections.emptyList()));
+            sources.add(source(context, format, headers, scopes, "", i == 0 ? captions(info) : Collections.emptyList(), protection));
         }
         return sources.size() == 1 ? sources.get(0) : new MergingMediaSource(sources.toArray(new MediaSource[0]));
     }
@@ -161,26 +173,29 @@ final class StreamResolver {
         if(list==null){list=new JSONArray();for(String key:new String[]{"subtitles","automatic_captions"}){JSONObject langs=info.optJSONObject(key);if(langs==null)continue;Iterator<String> names=langs.keys();while(names.hasNext()){String lang=names.next();JSONArray formats=langs.optJSONArray(lang);if(formats==null)continue;for(int i=0;i<formats.length();i++){JSONObject f=formats.getJSONObject(i);if(!f.optString("ext").equals("vtt"))continue;list.put(new JSONObject(f.toString()).put("language",lang).put("name",lang+(key.equals("automatic_captions")?" (automatic)":"")));break;}}}}
         List<MediaItem.SubtitleConfiguration> result=new ArrayList<>();for(int i=0;i<list.length()&&result.size()<100;i++){JSONObject f=list.getJSONObject(i);String ext=f.optString("ext"),mime=ext.equals("vtt")?MimeTypes.TEXT_VTT:ext.equals("srt")?MimeTypes.APPLICATION_SUBRIP:ext.equals("ttml")?MimeTypes.APPLICATION_TTML:null;if(mime==null)continue;result.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(MediaUrl.require(f.getString("url")))).setId("caption-"+i).setMimeType(mime).setLanguage(f.optString("language")).setLabel(f.optString("name",f.optString("language"))).build());}return result;
     }
-    private static MediaSource source(Context context,JSONObject format,JSONObject supplied,String mime,List<MediaItem.SubtitleConfiguration> captions) throws Exception {
-        Map<String,String> headers=new HashMap<>();JSONObject defaults=format.optJSONObject("http_headers");
-        if(defaults!=null){Iterator<String> keys=defaults.keys();while(keys.hasNext()){String key=keys.next();headers.put(key,defaults.getString(key));}}
-        if(supplied!=null){Iterator<String> keys=supplied.keys();while(keys.hasNext()){String key=keys.next();headers.put(key,supplied.getString(key));}}
-        String url=MediaUrl.require(format.getString("url"));
-        DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setDefaultRequestProperties(headers).setConnectTimeoutMs(15000).setReadTimeoutMs(20000);
-        String type=(mime.startsWith("video/")||mime.startsWith("audio/")||Arrays.asList("application/x-mpegURL","application/x-mpegurl","application/vnd.apple.mpegurl","application/dash+xml").contains(mime))?mime:MediaUrl.mime(url);
+    private static MediaSource source(Context context, JSONObject format, JSONObject supplied, JSONArray scopes,
+                                      String mime, List<MediaItem.SubtitleConfiguration> captions,
+                                      HlsProtection protection) throws Exception {
+        String url = MediaUrl.require(format.getString("url"));
+        OkHttpClient client = new PlaybackSession(url, format.optJSONObject("http_headers"), supplied, scopes).client();
+        OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(client);
+        String type = MediaCandidate.hlsMime(mime) ? MediaCandidate.HLS
+                : (mime.startsWith("video/") || mime.startsWith("audio/") || mime.equals("application/dash+xml"))
+                ? mime : MediaUrl.mime(url);
         String protocol=format.optString("protocol");
         if(type.isEmpty()&&protocol.equals("dash"))type="application/dash+xml";
         if(type.isEmpty()&&protocol.startsWith("m3u8"))type="application/x-mpegURL";
         if(type.isEmpty()&&protocol.equals("http_dash_segments"))throw new IOException("This source needs a DASH manifest");
         MediaItem.Builder item=new MediaItem.Builder().setUri(url).setSubtitleConfigurations(captions);
         if(!type.isEmpty())item.setMimeType(type);
-        if(type.equalsIgnoreCase("application/x-mpegURL")||type.equals("application/vnd.apple.mpegurl"))
-            {
-                HlsMediaSource.Factory hls=new HlsMediaSource.Factory(http).setLoadErrorHandlingPolicy(new StreamLoadPolicy());
-                String host=URI.create(url).getHost();
-                if(host.endsWith(".ttvnw.net")||host.endsWith(".jtvnw.net"))hls.setPlaylistParserFactory(new TwitchPlaylistParser());
-                return hls.createMediaSource(item.build());
-            }
+        if (MediaCandidate.hlsMime(type)) {
+            String host = URI.create(url).getHost().toLowerCase(Locale.ROOT);
+            boolean twitch = host.endsWith(".ttvnw.net") || host.endsWith(".jtvnw.net");
+            return new HlsMediaSource.Factory(new HlsRequests(client))
+                    .setLoadErrorHandlingPolicy(new StreamLoadPolicy())
+                    .setPlaylistParserFactory(new StreamPlaylistParser(protection, twitch))
+                    .createMediaSource(item.build());
+        }
         String host=URI.create(url).getHost();long size=format.optLong("filesize",-1);
         if(size<0&&host!=null&&host.endsWith(".googlevideo.com"))try{
             for(String pair:URI.create(url).getRawQuery().split("&"))if(pair.startsWith("clen="))size=Long.parseLong(pair.substring(5));

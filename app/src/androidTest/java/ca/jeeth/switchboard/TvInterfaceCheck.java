@@ -57,7 +57,7 @@ final class TvInterfaceCheck {
                 "The YouTube fallback must retain both playable resolutions in its cacheable metadata");
             Field result = StreamingActivity.class.getDeclaredField("currentResult");
             result.setAccessible(true);
-            result.set(activity, new StreamResolver.Result(info, original.source, original.segments, original.sponsorAvailable));
+            result.set(activity, new StreamResolver.Result(info, original.source, original.segments, original.sponsorAvailable, original.protection));
             player().setPlaybackSpeed(1.25f);
             return null;
         });

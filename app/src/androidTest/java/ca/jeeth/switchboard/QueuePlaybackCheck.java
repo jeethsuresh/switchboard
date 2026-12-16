@@ -33,7 +33,7 @@ final class QueuePlaybackCheck {
     private void add(String name)throws Exception{post("queue",new JSONObject().put("command","add").put("url",base+"/"+name+".mp4").put("title",name));}
     private void decoded(String name)throws Exception{
         String url=base+"/"+name+".mp4";long until=SystemClock.uptimeMillis()+15000;AtomicReference<Boolean> ready=new AtomicReference<>(false);
-        while(SystemClock.uptimeMillis()<until){probe.runOnMainSync(()->{try{ExoPlayer p=(ExoPlayer)field(activity,"player");ready.set(url.equals(activity.status().optString("url"))&&p!=null&&p.isPlaying()&&p.getCurrentPosition()>150&&p.getVideoDecoderCounters()!=null&&p.getVideoDecoderCounters().renderedOutputBufferCount>0);}catch(Exception e){throw new RuntimeException(e);}});if(ready.get())return;Thread.sleep(50);}
+        while(SystemClock.uptimeMillis()<until){probe.runOnMainSync(()->{try{ExoPlayer p=(ExoPlayer)field(activity,"player");ready.set(url.equals(field(activity,"currentUrl"))&&p!=null&&p.isPlaying()&&p.getCurrentPosition()>150&&p.getVideoDecoderCounters()!=null&&p.getVideoDecoderCounters().renderedOutputBufferCount>0);}catch(Exception e){throw new RuntimeException(e);}});if(ready.get())return;Thread.sleep(50);}
         throw new AssertionError("Queued video did not decode: "+name+"; "+activity.status());
     }
     private void execute()throws Exception{
@@ -50,7 +50,7 @@ final class QueuePlaybackCheck {
             post("queue",new JSONObject().put("command","remove").put("id",saved.getJSONArray("items").getJSONObject(0).getString("id")).put("revision",saved.getLong("revision")));
             Thread.sleep(250);check(activity.status().getString("state").equals("waiting"),"Editing a stopped queue must not replay media");
         }finally{
-            if(activity.status().optString("url").startsWith(base))control("stop");
+            if(field(activity,"currentUrl").toString().startsWith(base))control("stop");
             // Remove only this test's remaining entries, preserving other senders' additions.
             for(int attempt=0;attempt<100;attempt++){
                 JSONObject snapshot=queue();JSONArray items=snapshot.getJSONArray("items");JSONObject own=null;

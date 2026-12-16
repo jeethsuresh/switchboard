@@ -4,6 +4,9 @@ import android.content.Context;
 import android.os.*;
 import android.webkit.*;
 import ca.jeeth.switchboard.cast.MediaUrl;
+import ca.jeeth.switchboard.cast.MediaCandidate;
+import okhttp3.Request;
+import okhttp3.Response;
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -19,6 +22,8 @@ final class HtmlMediaExtractor {
     private final Set<String> seen=new HashSet<>(),pages=new HashSet<>();
     private final ArrayDeque<String> frames=new ArrayDeque<>();
     private volatile boolean closed;private volatile JSONObject result;
+    private int bestRank;
+    private final Runnable choose = complete::countDown;
     private WebView browser;private long loaded;private boolean clicked;
     // Read standard DOM/media/resource APIs. The page runs its own player/grant JavaScript.
     private static final String SCAN="(()=>{window.open=()=>null;let media=[...document.querySelectorAll('video,audio,video source,audio source')].map(v=>v.currentSrc||v.src).filter(u=>/^https?:/.test(u)&&!u.endsWith('#'));let resources=performance.getEntriesByType('resource').filter(r=>/fetch|xmlhttprequest/.test(r.initiatorType)||/\\.(m3u8|mpd)(?:[?#]|$)/i.test(r.name)).map(r=>r.name);let html=document.documentElement.outerHTML.replaceAll('\\\\/','/');let inline=html.match(/https?:[^\\s\"'<>]+\\.(?:m3u8|mpd)(?:\\?[^\\s\"'<>]*)?/gi)||[];return JSON.stringify({media:[...new Set([...media,...resources,...inline])].slice(0,24),frames:[...document.querySelectorAll('iframe[src]')].map(f=>f.src).filter(u=>/^https?:/.test(u)).slice(0,8)});})()";
@@ -46,14 +51,63 @@ final class HtmlMediaExtractor {
             if(SystemClock.elapsedRealtime()-loaded>2500&&!frames.isEmpty()){load(frames.removeFirst());return;}ui.postDelayed(scan,500);
         });
     }};
-    private void candidate(String value){if(closed||browser==null||seen.size()>=32||!seen.add(value))return;String url;try{url=MediaUrl.require(value);}catch(Exception invalid){return;}
-        String referrer=browser.getUrl(),ua=browser.getSettings().getUserAgentString(),cookie=android.webkit.CookieManager.getInstance().getCookie(url);
-        try{probes.execute(()->{HttpURLConnection c=null;try{c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(7000);c.setReadTimeout(7000);c.setRequestProperty("Range","bytes=0-4095");c.setRequestProperty("User-Agent",ua);if(referrer!=null)c.setRequestProperty("Referer",referrer);if(cookie!=null)c.setRequestProperty("Cookie",cookie);
-            int code=c.getResponseCode();if(code!=200&&code!=206)return;byte[] b=new byte[4096];int n;try(InputStream in=c.getInputStream()){int used=0,read;while(used<b.length&&(read=in.read(b,used,b.length-used))!=-1)used+=read;n=used;}if(n<=0)return;String type=c.getContentType();String prefix=new String(b,0,n,java.nio.charset.StandardCharsets.UTF_8).replace("\uFEFF","").trim();boolean hls=prefix.startsWith("#EXTM3U"),dash=prefix.startsWith("<?xml")&&prefix.contains("<MPD")||prefix.startsWith("<MPD");boolean media=hls||dash||type!=null&&(type.startsWith("video/")||type.startsWith("audio/"))||n>8&&b[4]=='f'&&b[5]=='t'&&b[6]=='y'&&b[7]=='p';if(!media)return;
-            JSONObject headers=new JSONObject().put("User-Agent",ua);if(referrer!=null)headers.put("Referer",referrer);if(cookie!=null)headers.put("Cookie",cookie);
-            JSONObject found=new JSONObject().put("url",url).put("title","Web video").put("http_headers",headers).put("_resolver","html-browser");if(hls)found.put("protocol","m3u8_native");if(dash)found.put("protocol","dash");
-            if(!closed&&result==null){result=found;complete.countDown();}
-        }catch(Exception ignored){}finally{if(c!=null)c.disconnect();}});}catch(RejectedExecutionException cancelled){/* Lookup completed between the UI scan and probe submission. */}
+    private void candidate(String value) {
+        if (closed || browser == null || seen.size() >= 32 || !seen.add(value)) return;
+        try {
+            String url = MediaUrl.require(value);
+            String page = MediaUrl.require(browser.getUrl());
+            String agent = browser.getSettings().getUserAgentString();
+            URI origin = URI.create(page), media = URI.create(url);
+            boolean local = origin.getScheme().equalsIgnoreCase(media.getScheme())
+                    && origin.getRawAuthority().equalsIgnoreCase(media.getRawAuthority());
+            String referer = local ? page : origin.getScheme() + "://" + origin.getRawAuthority() + "/";
+            String cookie = local ? android.webkit.CookieManager.getInstance().getCookie(url) : null;
+            JsonBody headers = new JsonBody().put("User-Agent", agent).put("Referer", referer);
+            if (cookie != null) headers.put("Cookie", cookie);
+            probes.execute(() -> probe(url, headers));
+        } catch (IllegalArgumentException | RejectedExecutionException ignored) {
+            // The page may have closed or supplied a non-network URL.
+        }
     }
-    private void destroy(){ui.removeCallbacks(scan);if(browser!=null){browser.stopLoading();browser.loadUrl("about:blank");browser.destroy();browser=null;}}
+
+    private void probe(String url, JSONObject headers) {
+        if (closed) return;
+        try {
+            Request request = new Request.Builder().url(url).header("Range", "bytes=0-16383").build();
+            try (Response response = new PlaybackSession(url, null, headers, null).client().newBuilder()
+                    .callTimeout(7, TimeUnit.SECONDS).build().newCall(request).execute()) {
+                if (!response.isSuccessful()) return;
+                String prefix = response.peekBody(16384).string();
+                if (prefix.isEmpty()) return;
+                MediaCandidate candidate = MediaCandidate.detect(url, response.header("Content-Type"), prefix);
+                if (candidate == null) return;
+                JsonBody found = new JsonBody().put("url", url).put("title", "Web video")
+                        .put("http_headers", headers).put("_resolver", "html-browser");
+                if (candidate.hls) found.put("protocol", "m3u8_native");
+                if (candidate.mime.equals("application/dash+xml")) found.put("protocol", "dash");
+                ui.post(() -> consider(candidate, found));
+            }
+        } catch (Exception ignored) {
+            // A blocked or stale resource must not prevent checking the rest of the page.
+        }
+    }
+
+    private void consider(MediaCandidate candidate, JSONObject found) {
+        if (closed || candidate.rank <= bestRank) return;
+        if (result == null) ui.postDelayed(choose, candidate.audioOnly ? 1800 : 800);
+        result = found;
+        bestRank = candidate.rank;
+        if (bestRank == 100) complete.countDown();
+    }
+
+    private void destroy() {
+        ui.removeCallbacks(scan);
+        ui.removeCallbacks(choose);
+        if (browser != null) {
+            browser.stopLoading();
+            browser.loadUrl("about:blank");
+            browser.destroy();
+            browser = null;
+        }
+    }
 }

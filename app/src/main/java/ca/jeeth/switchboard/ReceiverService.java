@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.SystemClock;
 import ca.jeeth.switchboard.cast.ReceiverServer;
 import org.json.JSONObject;
 
@@ -118,6 +119,15 @@ public final class ReceiverService extends Service {
         private volatile StreamingActivity player;
         private volatile boolean hasPending;
         private JSONObject pending;
+        private static final long PENDING_MEDIA_MS = 120_000;
+        private long pendingDeadline;
+        // Polling a renewable grant can keep its sender joined indefinitely. Bound the time
+        // unplayed credentials may remain in memory behind a blocked background launch.
+        private final Runnable expirePending = () -> {
+            if (pending == null || !pending.has("_pendingKey")) return;
+            if (server != null) server.endRenewal(pending.optString("_pendingKey"));
+            clearPending();
+        };
         private Consumer<Boolean> updateNotification = pending -> {};
         private NsdManager.RegistrationListener registration;
 
@@ -151,10 +161,12 @@ public final class ReceiverService extends Service {
         ReceiverServer attach(StreamingActivity activity) {
             player = activity;
             listen();
+            if (pending != null && pending.has("_pendingKey") && SystemClock.elapsedRealtime() >= pendingDeadline)
+                expirePending.run();
             if (pending != null) {
                 JSONObject request = pending;
                 clearPending();
-                activity.accept(request);
+                dispatch(activity, request);
             }
             return server;
         }
@@ -169,18 +181,37 @@ public final class ReceiverService extends Service {
             ui.post(() -> route(request));
         }
 
+        @Override public void sessionsChanged() {
+            ui.post(() -> {
+                if (pending != null && (server == null || !server.canDispatch(pending))) clearPending();
+            });
+        }
+
+        private void dispatch(StreamingActivity target, JSONObject request) {
+            if (server == null || !server.canDispatch(request)) return;
+            if (request.has("_pendingKey") && !request.has("_renewalKey"))
+                server.endRenewal(request.optString("_pendingKey"));
+            target.accept(request);
+        }
+
         private void route(JSONObject request) {
             String command = request.optString("command");
             if (command.equals("stop")) clearPending();
             StreamingActivity current = player;
             if (current != null) {
-                current.accept(request);
+                dispatch(current, request);
                 return;
             }
+            if (server == null || !server.canDispatch(request)) return;
             if (!(command.equals("play") || command.equals("next") || command.equals("queue-added"))) return;
             if (command.equals("queue-added") && pending != null) return;
             boolean opening = pending == null;
             pending = request;
+            ui.removeCallbacks(expirePending);
+            if (request.has("_pendingKey")) {
+                pendingDeadline = SystemClock.elapsedRealtime() + PENDING_MEDIA_MS;
+                ui.postDelayed(expirePending, PENDING_MEDIA_MS);
+            }
             hasPending = true;
             updateNotification.accept(true);
             if (opening) {
@@ -196,6 +227,7 @@ public final class ReceiverService extends Service {
 
         private void clearPending() {
             if (pending == null) return;
+            ui.removeCallbacks(expirePending);
             pending = null;
             hasPending = false;
             updateNotification.accept(false);

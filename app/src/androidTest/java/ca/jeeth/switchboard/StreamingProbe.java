@@ -54,6 +54,8 @@ public final class StreamingProbe extends Instrumentation {
         check(played,"Native local MP4 playback did not advance");
         post("/v1/control",new JSONObject().put("requestId","probe-pause").put("command","pause"),token);Thread.sleep(300);runOnMainSync(()->check(!current.get().getPlayWhenReady(),"Pause was ignored"));
         post("/v1/control",new JSONObject().put("requestId","probe-stop").put("command","stop"),token);Thread.sleep(300);runOnMainSync(()->{try{check(field(target,"player")==null,"Stop retained player");}catch(Exception e){throw new RuntimeException(e);}});
+        progress("Encrypted HLS and sender session renewal");
+        SessionPlaybackCheck.run(this,(StreamingActivity)target,token);
         progress("HLS playback, audio, captions, and grant renewal");
         HlsPlaybackCheck.run(this,(StreamingActivity)target);
         QueuePlaybackCheck.run(this,(StreamingActivity)target,token,"http://127.0.0.1:"+fixture.getListeningPort());

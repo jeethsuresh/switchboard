@@ -32,9 +32,12 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     private View settingsButton;
     private PlaybackTracks tracks;
     private JSONObject currentRequest;
-    private StreamResolver.Result currentResult;
+    private volatile StreamResolver.Result currentResult;
+    private volatile String errorCode = "", lastProtection = "";
+    private PlaybackIssue lastIssue;
     private boolean refreshing;
-    private int recoveryAttempts,renewals;
+    private int recoveryAttempts;
+    private volatile int renewals;
     private long healthySince;
     private TextView address,status,attendance,nowPlaying;
     private SenderCodeView qr, playerCode;
@@ -227,7 +230,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
     private TextView label(String text,int size){return label(waiting,text,size);}
     private TextView label(LinearLayout parent,String text,int size){TextView v=new TextView(this);v.setText(text);v.setTextColor(DashboardView.WHITE);v.setTextSize(size);v.setGravity(parent==waiting?Gravity.CENTER:Gravity.START);v.setPadding(0,dp(5),0,dp(5));parent.addView(v);return v;}
-    @Override protected void onStart(){super.onStart();active=true;state="waiting";error="";currentUrl="";currentTitle="";currentSender="";currentSenderId="";waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);
+    @Override protected void onStart(){super.onStart();active=true;state="waiting";error="";errorCode="";lastProtection="";currentUrl="";currentTitle="";currentSender="";currentSenderId="";waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);
         ReceiverService.start(this);
         receiver = ReceiverService.host(this);
         server = receiver.attach(this);
@@ -270,30 +273,105 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         case "next":nextVideo(true);break;
         case "queue-added":if(state.equals("waiting")||state.equals("ended"))nextVideo(false);break;
     }}catch(Exception e){failed("Could not play that source. Try another video URL.");}});}
-    @Override public JSONObject status(){try{return new JSONObject().put("state",state).put("error",error).put("positionSeconds",position/1000.0).put("title",currentTitle).put("url",currentUrl).put("senderName",currentSender).put("senderId",currentSenderId).put("durationSeconds",Math.max(0,duration)/1000.0).put("seekable",seekable).put("live",live).put("startupMs",firstFrameMs).put("resolver",resolutionMethod).put("renewals",renewals);}catch(JSONException e){throw new IllegalStateException(e);}}
+    @Override public JSONObject status() {
+        StreamResolver.Result result = currentResult;
+        // The public session endpoint is shared by all joined viewers. Never share grant paths or queries.
+        String host = Uri.parse(currentUrl).getHost();
+        return new JsonBody().put("state", state).put("error", error).put("errorCode", errorCode)
+                .put("encryption", result == null ? lastProtection : result.protection.scheme())
+                .put("encryptionHint", result == null ? "" : result.protection.sessionHint())
+                .put("positionSeconds", position / 1000.0).put("title", currentTitle).put("url", host == null ? "" : host)
+                .put("senderName", currentSender).put("senderId", currentSenderId)
+                .put("durationSeconds", Math.max(0, duration) / 1000.0).put("seekable", seekable)
+                .put("live", live).put("startupMs", firstFrameMs).put("resolver", resolutionMethod).put("renewals", renewals);
+    }
+
+    private void endGrant() {
+        if (server != null && currentRequest != null) server.endRenewal(currentRequest.optString("_renewalKey"));
+    }
+
+    private void clearGrant() {
+        endGrant();
+        currentRequest = null;
+        currentResult = null;
+        lastIssue = null;
+    }
     private void nextVideo(boolean stopIfEmpty){if(server==null)return;JSONObject next=server.takeNext();if(next!=null)play(next);else if(stopIfEmpty)stopVideo();}
     private void cancelResolve(){generation++;if(resolving!=null)resolving.cancel(true);if(!processId.isEmpty())YoutubeDL.getInstance().destroyProcessById(processId);processId="";}
     private void play(JSONObject request){
-        cancelResolve();releasePlayer();tracks.reset();currentResult=null;currentRequest=new JsonBody(request);refreshing=false;recoveryAttempts=0;renewals=0;healthySince=0;
+        cancelResolve();clearGrant();releasePlayer();tracks.reset();lastProtection="";errorCode="";currentRequest=new JsonBody(request);refreshing=false;recoveryAttempts=0;renewals=0;healthySince=0;
         currentUrl=request.optString("pageUrl",request.optString("url"));currentTitle=request.optString("title","");currentSender=request.optString("senderName","TV");currentSenderId=request.optString("senderId","tv");currentSponsors=request.optBoolean("sponsorBlock",true);
         openingStarted=SystemClock.elapsedRealtime();firstFrameMs=0;resolutionMethod="";waiting.setVisibility(View.VISIBLE);playerView.setVisibility(View.GONE);state="resolving";error="";status.setText("Opening video on the TV…");
         resolveCurrent(false,false,0,true,false,0,C.TIME_UNSET);
     }
     private void resolveCurrent(boolean renewal,boolean full,long resume,boolean playWhenReady,boolean wasLive,long liveOffset,long programTime){
-        final int version=generation;processId=UUID.randomUUID().toString();final String job=processId;
-        JsonBody request=new JsonBody(currentRequest).put("_refresh",renewal).put("_audioId",tracks.audioId).put("_videoHeight", tracks.videoHeight());if(full)request.put("_fullExtractor",true);if(renewal&&request.has("pageUrl"))request.remove("mime");
-        resolving=resolver.submit(()->{try{StreamResolver.Result result=StreamResolver.resolve(getApplicationContext(),request,job);main.post(()->{if(!active||generation!=version)return;
-            refreshing=false;currentResult=result;resolutionMethod=result.info.optString("_resolver","direct");currentTitle=result.info.optString("title",currentTitle);nowPlaying.setText("From "+currentSender+" · "+currentTitle);segments=result.segments;
-            if(player==null){player=new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();playerView.setPlayer(player);listen(player);}
-            long target=renewal?player.getCurrentPosition():resume;boolean shouldPlay=renewal?player.getPlayWhenReady():playWhenReady;
-            if(renewal&&currentRequest.has("pageUrl")){currentRequest=new JsonBody(currentRequest).put("url",currentUrl).put("direct",false);currentRequest.remove("headers");currentRequest.remove("mime");}
-            tracks.apply();player.setMediaSource(result.source,wasLive?C.TIME_UNSET:target);player.prepare();player.setPlayWhenReady(shouldPlay);playerView.setVisibility(View.VISIBLE);waiting.setVisibility(View.GONE);
-            if(wasLive)restoreLivePosition(player,version,liveOffset,programTime);
-
-            panelSize();if(playlistPanel.getVisibility()!=View.VISIBLE && !settingsDrawer.isShown()){if(!renewal)playerView.requestFocus();playerView.showController();}else notePlaybackInteraction();
-            tracks.refresh();if(!renewal&&!result.sponsorAvailable)Toast.makeText(this,"SponsorBlock unavailable for this video",Toast.LENGTH_LONG).show();
-        });}catch(Exception e){main.post(()->{if(active&&generation==version){refreshing=false;if(renewal&&recoveryAttempts<3)recover(full);else failed(renewal?"Could not renew this stream. Send its original video page to get a fresh link.":"Could not open this video. Check the page URL and internet connection, or try Browse for video in a sender app.");}});}});
-        main.postDelayed(()->{if(active&&generation==version&&(state.equals("resolving")||refreshing)){cancelResolve();refreshing=false;failed("Video lookup timed out. Try again or update the extractor.");}},60000);
+        final int version = generation;
+        processId = UUID.randomUUID().toString();
+        final String job = processId;
+        JSONObject original = currentRequest;
+        ReceiverServer host = server;
+        String key = original.optString("_renewalKey");
+        boolean askSender = renewal && !full && recoveryAttempts < 3 && host != null && host.canRenew(key);
+        String audio = tracks.audioId;
+        int height = tracks.videoHeight();
+        resolving = resolver.submit(() -> {
+            try {
+                JSONObject fresh = askSender ? host.awaitRenewal(key, 15000) : null;
+                if (Thread.currentThread().isInterrupted()) return;
+                JsonBody grant = renewal && original.has("pageUrl")
+                        ? PlaybackGrant.replace(original, fresh) : new JsonBody(original);
+                JsonBody request = new JsonBody(grant).put("_refresh", renewal && fresh == null)
+                        .put("_audioId", audio).put("_videoHeight", height);
+                if (full) request.put("_fullExtractor", true);
+                StreamResolver.Result result = StreamResolver.resolve(getApplicationContext(), request, job);
+                main.post(() -> {
+                    if (!active || generation != version) return;
+                    refreshing = false;
+                    currentRequest = grant;
+                    currentResult = result;
+                    resolutionMethod = fresh != null ? "sender-renewal" : result.info.optString("_resolver", "direct");
+                    currentTitle = result.info.optString("title", currentTitle);
+                    nowPlaying.setText("From " + currentSender + " · " + currentTitle);
+                    segments = result.segments;
+                    if (player == null) {
+                        player = new ExoPlayer.Builder(this).setSeekBackIncrementMs(10000).setSeekForwardIncrementMs(10000).build();
+                        playerView.setPlayer(player);
+                        listen(player);
+                    }
+                    long target = renewal ? player.getCurrentPosition() : resume;
+                    boolean shouldPlay = renewal ? player.getPlayWhenReady() : playWhenReady;
+                    tracks.apply();
+                    player.setMediaSource(result.source, wasLive ? C.TIME_UNSET : target);
+                    player.prepare();
+                    player.setPlayWhenReady(shouldPlay);
+                    playerView.setVisibility(View.VISIBLE);
+                    waiting.setVisibility(View.GONE);
+                    if (wasLive) restoreLivePosition(player, version, liveOffset, programTime);
+                    panelSize();
+                    if (playlistPanel.getVisibility() != View.VISIBLE && !settingsDrawer.isShown()) {
+                        if (!renewal) playerView.requestFocus();
+                        playerView.showController();
+                    } else notePlaybackInteraction();
+                    tracks.refresh();
+                    if (!renewal && !result.sponsorAvailable)
+                        Toast.makeText(this, "SponsorBlock unavailable for this video", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                main.post(() -> {
+                    if (!active || generation != version) return;
+                    refreshing = false;
+                    if (renewal && recoveryAttempts < 3 && !askSender) recover(full);
+                    else failed(renewal && lastIssue != null ? lastIssue : PlaybackIssue.describe(e));
+                });
+            }
+        });
+        main.postDelayed(() -> {
+            if (active && generation == version && (state.equals("resolving") || refreshing)) {
+                cancelResolve();
+                failed(renewal && lastIssue != null ? lastIssue : new PlaybackIssue("lookup_timeout",
+                        "Video lookup timed out. Try again or update the extractor.", false));
+            }
+        }, 60000);
     }
     private void restoreLivePosition(ExoPlayer current,int version,long offset,long programTime){
         if(offset==C.TIME_UNSET&&programTime==C.TIME_UNSET)return;
@@ -314,21 +392,24 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         public void onTracksChanged(Tracks changed){if(player==current)tracks.onTracksChanged();}
         public void onVideoSizeChanged(VideoSize size){if(player==current)tracks.refresh();}
         public void onPlayerError(PlaybackException e){if(player!=current||refreshing)return;
-            boolean network=StreamLoadPolicy.expired(e)||e.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED||e.errorCode==PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT||e.errorCode==PlaybackException.ERROR_CODE_IO_UNSPECIFIED||e.errorCode==PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS||e.errorCode==PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW;
-            if(network)recover(false);
-            else if(currentResult!=null&&currentResult.info.optString("_resolver").startsWith("native")&&!currentRequest.optBoolean("_fullExtractor")){currentRequest=new JsonBody(currentRequest).put("_fullExtractor",true);recover(true);}
-            else failed("This video uses an unsupported format or is no longer available.");
+            lastIssue = PlaybackIssue.describe(e);
+            if (lastIssue.retry) recover(false);
+            else if (currentResult != null && currentResult.info.optString("_resolver").startsWith("native")
+                    && !currentRequest.optBoolean("_fullExtractor") && PlaybackIssue.find(e) == null) {
+                currentRequest = new JsonBody(currentRequest).put("_fullExtractor", true);
+                recover(true);
+            } else failed(lastIssue);
         }
         private void refresh(){if(player!=current||refreshing)return;int s=current.getPlaybackState();state=s==Player.STATE_BUFFERING?"buffering":s==Player.STATE_ENDED?"ended":current.isPlaying()?"playing":"paused";}
-        public void onPlaybackStateChanged(int s){if(s==Player.STATE_READY)ended=false;refresh();if(player==current&&!refreshing&&s==Player.STATE_ENDED&&current.getPlayWhenReady()&&!ended){ended=true;main.post(()->{if(active&&player==current&&!refreshing)nextVideo(false);});}}
+        public void onPlaybackStateChanged(int s){if(s==Player.STATE_READY)ended=false;refresh();if(player==current&&!refreshing&&s==Player.STATE_ENDED&&current.getPlayWhenReady()&&!ended){ended=true;endGrant();main.post(()->{if(active&&player==current&&!refreshing)nextVideo(false);});}}
         public void onIsPlayingChanged(boolean playing){refresh();}
     });}
     private void recover(boolean full){
         if(refreshing||player==null||currentRequest==null)return;
-        if(++recoveryAttempts>3){failed("The stream could not be renewed. Send its original video page again.");return;}
+        if (++recoveryAttempts > 3) { failed(lastIssue); return; }
         long resume=player.getCurrentPosition(),offset=player.getCurrentLiveOffset();boolean playing=player.getPlayWhenReady(),wasLive=player.isCurrentMediaItemLive();
         long programTime=C.TIME_UNSET;if(wasLive&&!player.getCurrentTimeline().isEmpty()){Timeline.Window window=player.getCurrentTimeline().getWindow(player.getCurrentMediaItemIndex(),new Timeline.Window());if(window.windowStartTimeMs!=C.TIME_UNSET)programTime=window.windowStartTimeMs+resume;}final long atTime=programTime;
-        cancelResolve();refreshing=true;renewals++;healthySince=0;state="renewing";error="";StreamResolver.invalidate(currentUrl);tracks.dismiss();final int version=generation;
+        cancelResolve();refreshing=true;renewals++;healthySince=0;state="renewing";error="";errorCode="";StreamResolver.invalidate(currentUrl);tracks.dismiss();final int version=generation;
         main.postDelayed(()->{if(active&&generation==version&&refreshing)resolveCurrent(true,full,resume,playing,wasLive,offset,atTime);},recoveryAttempts==1?0:1000);
     }
     private void switchAudio(String id) {
@@ -353,9 +434,17 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
             return false;
         }
     }
-    private void failed(String message){refreshing=false;tracks.dismiss();releasePlayer();panelSize();error=message;state="error";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText(message);if(playlistPanel.getVisibility()!=View.VISIBLE)revoke.requestFocus();}
+    private void failed(PlaybackIssue issue) {
+        errorCode = issue.code;
+        failed(issue.getMessage());
+    }
+
+    private void failed(String message){
+        if (currentResult != null) lastProtection = currentResult.protection.scheme();
+        clearGrant();
+        refreshing=false;tracks.dismiss();releasePlayer();panelSize();error=message;state="error";playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText(message);if(playlistPanel.getVisibility()!=View.VISIBLE)revoke.requestFocus();}
     private void releasePlayer(){if(player!=null){ExoPlayer old=player;player=null;playerView.setPlayer(null);old.release();}position=0;duration=0;seekable=false;live=false;controlsTimeout.cancel();if(settingsDrawer!=null)settingsDrawer.setVisibility(View.GONE);if(nowPlaying!=null)nowPlaying.setVisibility(View.GONE);}
-    private void stopVideo(){cancelResolve();refreshing=false;currentRequest=null;currentResult=null;tracks.reset();releasePlayer();state="waiting";error="";currentTitle="";currentUrl="";currentSender="";currentSenderId="";panelSize();playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText("Waiting for the next video…");}
+    private void stopVideo(){cancelResolve();refreshing=false;clearGrant();errorCode="";lastProtection="";tracks.reset();releasePlayer();state="waiting";error="";currentTitle="";currentUrl="";currentSender="";currentSenderId="";panelSize();playerView.setVisibility(View.GONE);waiting.setVisibility(View.VISIBLE);status.setText("Waiting for the next video…");}
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         notePlaybackInteraction();
         if (event.getKeyCode() == KeyEvent.KEYCODE_MEDIA_NEXT) {
@@ -389,6 +478,7 @@ public final class StreamingActivity extends Activity implements ReceiverServer.
         playerView.setUseController(true);
         main.removeCallbacksAndMessages(null);
         cancelResolve();
+        clearGrant();
         releasePlayer();
         if (connectivity != null && networkChanges != null) {
             try { connectivity.unregisterNetworkCallback(networkChanges); } catch (RuntimeException ignored) {}

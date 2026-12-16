@@ -4,7 +4,7 @@ Open **Streaming** beneath HDMI 3 (Left from the center → Down twice). The TV 
 
 ## Connect once
 
-1. Install Switchboard TV 0.7.1 on the TV. Find a QR in Streaming, the Playlists drawer, or below the player scrubber.
+1. Install Switchboard TV 0.8.0 on the TV. Find a QR in Streaming, the Playlists drawer, or below the player scrubber.
 2. Scan the QR code with your phone, or type the TV’s displayed `http://IP:8787/` address into a browser on the same trusted network.
 3. Choose your display name and select **Join TV**. There are no PIN codes. The browser remembers its own identity; the QR contains only the address.
 4. Paste a YouTube video, YouTube livestream, Twitch channel/VOD, direct media URL, or supported web page URL and select **Send to TV**. −10 s/+10 s, Pause/Play/Stop/Next and current playback status are available on the page.
@@ -20,6 +20,52 @@ Open the QR link from a device on the TV’s Wi-Fi or home network. You can book
 The web page sends original URLs for the TV to resolve. Use a native sender to detect media and cookies from a site opened in its embedded browser.
 
 The **original page/channel URL** is retained. The TV resolves signed CDN URLs when playback starts; those temporary URLs are never treated as permanent bookmarks. A source itself can still be removed, made private, or require an account. Native senders include the source page when sending detected media. Expired manifests/segments trigger fresh resolution from that page, preserving VOD position, the live program timestamp across sliding windows (or live offset when timestamps are absent), pause state and language/CC choices. Direct stable m3u8 URLs are reopened on expiry too. Three consecutive unsuccessful recoveries stop with an error; healthy playback resets the retry budget. A signed URL alone cannot mint a replacement grant; send its original page.
+
+## Website playback and troubleshooting
+
+For a public page, send its original URL from the QR page. For a video that depends on
+a signed-in session, join the TV in **Switchboard Send 0.4.0** on Android, Linux or macOS.
+Choose **Browse for video**, sign in if needed, and play the video. Select **Adaptive HLS**
+when available. The master playlist lets the player switch quality and find separate audio
+and caption tracks. Audio-only choices appear below video when the playlist identifies them.
+Leave the sender on the video page to allow renewal. Use a trusted network because
+the connection from sender to TV uses local HTTP and can carry session cookies.
+
+The sender identifies HLS using URLs, response types and bounded playlist checks.
+Desktop inspects existing browser responses. Android can make a bounded range request
+for an observed media candidate. A page that exposes only a browser-local blob, requires
+unavailable cookies or generates a different media path on every load may need a manual
+resend. The QR page cannot read another tab's session.
+
+For detected HLS, each play gets its own in-memory session. The sender supplies the
+selected request and up to twelve linked resources it observed, within the 16 KiB limit.
+Android looks up cookies only for observed resources on the page's own origin and
+uses exposed request headers for other origins. The TV rechecks scheme, host and port at each request and redirect. Extra key and
+playlist credentials match their exact URL, including the query. Segment scopes can
+cover other media segments in the same directory. The primary stream context applies
+within the original directory when no more specific scope matches. The source user agent can follow the stream. Cookies, origin and referrer
+stay scoped. New server cookies are isolated by origin and honor path, expiry and Secure.
+A new grant replaces the previous headers and scopes, including omitted fields.
+
+When a link fails, the TV can request a fresh link from the original sender. That sender
+can reuse a newer matching stream or reload the same eligible GET page. It never opens
+a URL supplied by a renewal request. Some players need you to press Play again. A declined
+or unavailable renewal falls back to TV extraction from the original page, without sender
+credentials. Switching videos, stopping, leaving or revoking the session ends assistance.
+Keep a stable page URL in saved lists. Session credentials are unavailable for queued replays.
+
+| What the TV reports | What to try |
+| --- | --- |
+| Site rejected a request (401 or 403) | Open the site in the native sender, sign in and send the detected video again. |
+| Missing or expired link (404 or 410) | Send the original page so the TV can get a current URL. |
+| Unavailable or invalid AES key | Check the sender session. Standard full-segment AES-128 requires access to the site's 16-byte key. |
+| Unsupported SAMPLE-AES or a DRM license requirement | Use the provider's TV app or a supported alternate stream. |
+| Unsupported codec | Choose another quality or audio track the TV can decode. |
+
+The TV checks the master playlist's session hints and the selected playlists' key
+methods and formats before decoding. Media3 handles standard AES-128 and key rotation.
+Switchboard does not acquire provider DRM licenses. Diagnostics expose a short reason
+and an action on the TV and through sender playback status.
 
 ## Shared watch queue
 
@@ -61,11 +107,11 @@ New videos always prefer English, even when a manifest marks another language as
 
 ## Web and legacy Flash-hosted video
 
-Send the page first to let yt-dlp's site/generic extractors find its media. If those cannot resolve it, a bounded WebView fallback runs the page's own JavaScript, follows standard iframe embeds and observes HTML media sources and manifest/fetch requests. It can activate ordinary play controls; popup windows and file/content access are blocked. It has no JavaScript-to-native bridge and is destroyed on completion, timeout or cancellation. This is a general detector with no provider-specific HTML parser. YouTube/Twitch remain on their native/yt-dlp paths; the fallback does not execute their advertising web players, including inside iframes. For a player requiring interaction or login, use Browse for video in a native sender, start its video, then select a detected item. Find page videos also reads the current `<video>`/`<audio>` sources. Desktop detection additionally examines response MIME types; Android observes media request extensions and DOM sources. Both support direct MP4, WebM, HLS, DASH, and other containers supported by Media3.
+Send the page first to let yt-dlp's site/generic extractors find its media. If those cannot resolve it, a bounded WebView fallback runs the page's own JavaScript, follows standard iframe embeds and observes HTML media sources and manifest/fetch requests. It can activate ordinary play controls; popup windows and file/content access are blocked. It has no JavaScript-to-native bridge and is destroyed on completion, timeout or cancellation. This is a general detector with no provider-specific HTML parser. YouTube/Twitch remain on their native/yt-dlp paths; the fallback does not execute their advertising web players, including inside iframes. For a player requiring interaction or login, use Browse for video in a native sender, start its video, then select a detected item. Find page videos also reads the current `<video>`/`<audio>` sources. Both senders also inspect media request metadata and bounded playlist samples. Both support direct MP4, WebM, HLS, DASH, and other containers supported by Media3.
 
 A Flash-era site's underlying HTTP FLV/H.264 video can be extracted and sent. SWF applications, arbitrary Flash bytecode, RTMP-only content, legacy codecs absent from the TV, DRM-protected players, and browser-local `blob:`/MediaSource buffers are not native network media. For a blob player, use its detected upstream HLS/DASH URL or original page. There is no screen capture, DRM bypass, paid-content unlock, or guaranteed extraction from every site. Embedded advertisements are not universally identifiable on arbitrary sites.
 
-Detected media sends include its URL, original `pageUrl`, MIME type, browser User-Agent/Referer, and cookies scoped to that media URL, when needed. They do not copy the full browser cookie store. Browser sessions remain local; desktop remote pages run sandboxed with no Node integration, preload bridge, or receiver token. Android WebView has no JavaScript-to-native bridge and disallows file/content access.
+Detected media sends include the selected URL, original `pageUrl`, MIME type, and applicable browser request headers and resource scopes. They do not copy the full browser cookie store. Browser sessions remain local; desktop remote pages run sandboxed with no Node integration, preload bridge, or receiver token. Android WebView has no JavaScript-to-native bridge and disallows file/content access.
 
 ## Local-network protocol
 
@@ -76,7 +122,9 @@ The receiver and sender website listen while the TV service is running, on TCP 8
 | `GET /`, `/sender.js`, `/sender.css` | None | Bundled web sender assets |
 | `GET /v1/info` | None | `{protocol:1,id,name}` |
 | `POST /v1/join` | No PIN; existing identity needs its token | `{name,clientId}` → `{protocol:1,id,token,participantId,name}`; `/v1/pair` is a legacy alias |
-| `POST /v1/play` | `Authorization: Bearer TOKEN` | `{requestId,url,direct?,mime?,headers?,sponsorBlock?}` |
+| `POST /v1/play` | `Authorization: Bearer TOKEN` | `{requestId,url,pageUrl?,direct?,mime?,headers?,scopes?,renewable?,sponsorBlock?}` |
+| `GET /v1/renewal?playId=ID` | Original joining session | `{active,renewalId?}` for the original play request ID. Poll about every three seconds while the page remains open. |
+| `POST /v1/renewal` | Original joining session | `{playId,renewalId,url,mime?,headers?,scopes?}` or `{playId,renewalId,declined:true}`. The replacement must retain the media origin. A challenge expires within 15 seconds and can be used once. |
 | `POST /v1/control` | Bearer | `{requestId,command}`; pause/resume/stop/next, absolute seek with nonnegative `seconds`, or seek-relative with signed `seconds` |
 | `GET /v1/queue` | Bearer | `{revision,items,limit}`; TV-owned pending videos |
 | `POST /v1/queue` | Bearer | `{requestId,command,...}`; add with `url,title?,sponsorBlock?`; move/remove/play with `id,revision`; move uses `beforeId` (empty means end); clear uses `revision` |
@@ -84,7 +132,12 @@ The receiver and sender website listen while the TV service is running, on TCP 8
 | `GET /v1/participants` | Bearer | Participant names/presence and own identity; POST `leave` removes self |
 | `GET /v1/playlists`, `/v1/playlists/ID` | Bearer | Named list summaries or one list’s videos |
 | `POST /v1/playlists` | Bearer | create/save-queue/add/rename/delete/move/remove/play/append/play-item; mutation and playback use `playlistId,revision` where applicable |
-| `GET /v1/status` | Bearer | `{state,error,positionSeconds,title,url}`; accepted playback requests may subsequently fail |
+| `GET /v1/status` | Bearer | `{state,error,errorCode,encryption,positionSeconds,title,url,resolver,renewals,…}` with hostname only in `url`; accepted playback requests may subsequently fail |
+
+Set `direct:true`, `renewable:true` and `pageUrl` for sender-assisted playback. Each scope is
+`{url,headers,segment?}`. Only an observed segment should carry `segment:true`. The accepted sender headers are `User-Agent`, `Referer`, `Origin` and `Cookie`.
+The receiver validates the grant and reads the body in memory. No renewal IDs or grant
+fields appear in shared status. Older clients can continue sending a page or a direct link.
 
 Only HTTP(S) source URLs are accepted. Request JSON is capped at 16 KiB. Browser requests are accepted only from the exact receiver origin; foreign/null Origins and cross-site API requests are rejected. Host headers are restricted to IP literals, localhost, or local mDNS names at the receiver port to prevent public-domain DNS rebinding. There is no permissive CORS. Static resources use a restrictive CSP and deny framing; tokens are compared in constant time. Joining is deliberately open to people on the local network while Streaming is open; an existing identity can only be reused with its token. A bounded 64-entry request-ID set prevents duplicate commands within a receiver session. Four workers and socket timeouts bound connection handling. No video titles, URLs, or tokens are logged by application code. The isolated test fixture logs only its synthetic requests  for browser regression tests.
 
@@ -96,7 +149,7 @@ Requires JDK 17+, Android SDK 36 and the pinned Gradle wrapper. The new Android 
 
 ```sh
 bash tests/run-tests.sh
-./gradlew :cast-protocol:test :app:testDebugUnitTest :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
+./gradlew :cast-protocol:test :app:testDebugUnitTest :sender-android:testDebugUnitTest :app:assembleDebug :sender-android:assembleDebug :app:lintDebug :sender-android:lintDebug
 ```
 
 Outputs are `app/build/outputs/apk/debug/app-debug.apk` and `sender-android/build/outputs/apk/debug/sender-android-debug.apk`. These development APKs use a debug key; preserve your existing signing key when updating an installed TV APK. Do not uninstall the existing launcher just to install an APK signed by a different key: that would erase its preferences and mappings.
@@ -125,7 +178,7 @@ Compilation and fixture tests alone do not establish live service availability. 
 ### Emulator probes
 
 On an isolated API 34+ emulator, build both instrumentation APKs with
-`./gradlew :app:assembleDebugAndroidTest :sender-android:assembleDebugAndroidTest -PprobeRunner=ca.jeeth.switchboard.StreamingProbe`, then run `bash tests/run-device-tests.sh`. The script installs only the built apps/test APKs and changes navigation/animation settings on the selected emulator. It must not be run against the owner's physical TV. The receiver probe also uses synthetic multilingual HLS with English captions, exercises script-generated iframe media detection, repeated HTTP 403 grant renewal with seek/pause/language restoration, and cancellation. It uses a synthetic local MP4 and checks remote-driven overlay expiry, QR placement, playlist drawer continuity/focus/Back, native named-list dialogs and the Home entry, authenticated play/pause/stop, finite CDN range/seek/EOF behavior, native shared-queue order/completion/Next/stop, plus continued receiver availability after leaving Streaming. The sender probe injects actual OS left/right gestures, cancellation, hardware Back, a modal, and IME dismissal. CI runs these with an accelerated Android 15 emulator.
+`./gradlew :app:assembleDebugAndroidTest :sender-android:assembleDebugAndroidTest -PprobeRunner=ca.jeeth.switchboard.StreamingProbe`, then run `bash tests/run-device-tests.sh`. The script installs only the built apps/test APKs and changes navigation/animation settings on the selected emulator. It must not be run against the owner's physical TV. The receiver probe uses two local origins to test signed extensionless HLS, rotating cookies, a rejected AES key, sender renewal, credential-free redirects, actual frame decoding and a DRM diagnosis. The sender probe exercises a WebView page with a rotating stream URL. The receiver probe also uses synthetic multilingual HLS with English captions, exercises script-generated iframe media detection, repeated HTTP 403 grant renewal with seek/pause/language restoration, and cancellation. It uses a synthetic local MP4 and checks remote-driven overlay expiry, QR placement, playlist drawer continuity/focus/Back, native named-list dialogs and the Home entry, authenticated play/pause/stop, finite CDN range/seek/EOF behavior, native shared-queue order/completion/Next/stop, plus continued receiver availability after leaving Streaming. The sender probe injects actual OS left/right gestures, cancellation, hardware Back, a modal, and IME dismissal. CI runs these with an accelerated Android 15 emulator.
 
 ### Web sender regression
 

@@ -11,6 +11,10 @@ import ca.jeeth.switchboard.cast.DestinationHistory;
 import fi.iki.elonen.NanoHTTPD;
 import java.lang.reflect.*;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import org.json.JSONObject;
 
 /** Exercises actual committed/cancelled system gestures; requires a gesture-mode API 34+ device. */
 @android.annotation.TargetApi(34)
@@ -39,6 +43,89 @@ public final class SenderProbe extends Instrumentation {
         }
         check(ime(),"Keyboard fixture did not open");
     }
+    /** A real WebView, a rotating extensionless manifest and an isolated fake paired receiver. */
+    private void checkRefresh() throws Exception {
+        AtomicInteger visits = new AtomicInteger(), plays = new AtomicInteger();
+        AtomicReference<JSONObject> initial = new AtomicReference<>(), renewed = new AtomicReference<>();
+        NanoHTTPD receiver = new NanoHTTPD("127.0.0.1", 0) {
+            @Override public Response serve(IHTTPSession session) {
+                try {
+                    String path = session.getUri();
+                    if (path.equals("/source")) {
+                        int version = visits.incrementAndGet();
+                        Response page = newFixedLengthResponse("<html><body>Playing<script>"
+                                + "setTimeout(()=>fetch('/stream?grant=" + version + "').then(r=>r.text()),150);"
+                                + "</script></body></html>");
+                        page.addHeader("Cache-Control", "no-store");
+                        page.addHeader("Set-Cookie", "fixtureSession=" + version + "; Path=/stream; HttpOnly");
+                        return page;
+                    }
+                    if (path.equals("/stream")) return newFixedLengthResponse(Response.Status.OK,
+                            "application/octet-stream", "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nvideo.m3u8\n");
+                    if (!"Bearer sender-fixture".equals(session.getHeaders().get("authorization")))
+                        return newFixedLengthResponse(Response.Status.UNAUTHORIZED, "application/json", "{}");
+                    if (session.getMethod() == Method.POST) {
+                        java.util.Map<String,String> files = new java.util.HashMap<>();
+                        session.parseBody(files);
+                        JSONObject body = new JSONObject(files.get("postData"));
+                        if (path.equals("/v1/play")) { plays.incrementAndGet(); initial.set(body); }
+                        if (path.equals("/v1/renewal")) renewed.set(body);
+                        return newFixedLengthResponse(Response.Status.OK, "application/json", "{}");
+                    }
+                    if (path.equals("/v1/renewal") && initial.get() != null
+                            && initial.get().getString("requestId").equals(session.getParms().get("playId")))
+                        return newFixedLengthResponse(Response.Status.OK, "application/json", new JSONObject()
+                                .put("active", renewed.get() == null).put("renewalId", "refresh-one").toString());
+                } catch (Exception ignored) { /* Any malformed request fails the fixture. */ }
+                return newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json", "{}");
+            }
+        };
+        receiver.start(3000, true);
+        String base = "http://127.0.0.1:" + receiver.getListeningPort();
+        try {
+            runOnMainSync(() -> {
+                try {
+                    for (String key : new String[]{"target", "token"}) {
+                        Field member = SenderActivity.class.getDeclaredField(key);
+                        member.setAccessible(true);
+                        member.set(activity, key.equals("target") ? base : "sender-fixture");
+                    }
+                    ((EditText)field("tv")).setText(base);
+                } catch (Exception e) { throw new RuntimeException(e); }
+            });
+            open(base + "/source");
+            AtomicReference<Boolean> clicked = new AtomicReference<>(false);
+            long deadline = SystemClock.uptimeMillis() + 15000;
+            while (!clicked.get() && SystemClock.uptimeMillis() < deadline) {
+                runOnMainSync(() -> {
+                    try {
+                        LinearLayout choices = (LinearLayout)field("detected");
+                        if (choices.getChildCount() == 0) return;
+                        Button best = (Button)choices.getChildAt(0);
+                        if (best.getText().toString().contains("Adaptive HLS")) clicked.set(best.performClick());
+                    } catch (Exception e) { throw new RuntimeException(e); }
+                });
+                Thread.sleep(100);
+            }
+            check(clicked.get(), "No adaptive HLS choice for the extensionless stream");
+            deadline = SystemClock.uptimeMillis() + 18000;
+            while (renewed.get() == null && SystemClock.uptimeMillis() < deadline) Thread.sleep(100);
+            JSONObject play = initial.get(), refresh = renewed.get();
+            check(plays.get() == 1 && play != null && play.optBoolean("renewable"), "Incorrect immediate send");
+            check(refresh != null && refresh.optString("playId").equals(play.optString("requestId"))
+                    && refresh.optString("renewalId").equals("refresh-one"), "Renewal challenge unanswered");
+            check(play.optString("url").equals(base + "/stream?grant=1")
+                    && refresh.optString("url").equals(base + "/stream?grant=2"), "Expected a fresh stream URL");
+            check(play.getJSONObject("headers").optString("Cookie").contains("fixtureSession=1")
+                    && refresh.getJSONObject("headers").optString("Cookie").contains("fixtureSession=2"),
+                    "Refresh did not use the current scoped cookie");
+            check(route().equals(base + "/source"), "Reload must preserve navigation");
+        } finally {
+            runOnMainSync(() -> android.webkit.CookieManager.getInstance().setCookie(base + "/stream",
+                    "fixtureSession=; Max-Age=0; Path=/stream; HttpOnly"));
+            receiver.stop();
+        }
+    }
     @Override public void onStart(){new Thread(()->{Bundle result=new Bundle();NanoHTTPD fixture=null;try{
         check(Build.VERSION.SDK_INT>=34,"API 34+ required");
         getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).setRotation(UiAutomation.ROTATION_FREEZE_0);
@@ -54,6 +141,8 @@ public final class SenderProbe extends Instrumentation {
         AtomicReference<AlertDialog> dialog=new AtomicReference<>();runOnMainSync(()->dialog.set(new AlertDialog.Builder(activity).setMessage("Modal fixture").setPositiveButton("OK",null).show()));gesture(true,false);check(route().equals(base+"/a"),"Modal must block Forward");runOnMainSync(()->{if(dialog.get().isShowing())dialog.get().dismiss();});
         gesture(false,false);check(route().equals("home"),"Nested Back must return home");openKeyboard();gesture(true,false);check(route().equals("home"),"Keyboard dismissal must precede Forward");long keyboardDeadline=SystemClock.uptimeMillis()+4000;while(ime()&&SystemClock.uptimeMillis()<keyboardDeadline)Thread.sleep(100);check(!ime(),"Keyboard was not dismissed");gesture(true,false);check(route().equals(base+"/a"),"Forward after IME dismissal must restore page");
         runOnMainSync(()->{try{((DestinationHistory)field("history")).clear("home");}catch(Exception e){throw new RuntimeException(e);}});gesture(true,false);check(route().equals("home"),"Clearing TV history must isolate Forward");
+        checkRefresh();
+        result.putString("refresh", "Extensionless HLS and fresh sender grant passed");
         result.putString("navigation","Real left/right gestures, hardware Back, branch, cancellation, modal, IME, and history isolation passed");finish(Activity.RESULT_OK,result);
     }catch(Throwable e){result.putString("failure",e.toString());finish(Activity.RESULT_CANCELED,result);}finally{if(fixture!=null)fixture.stop();if(activity!=null)runOnMainSync(activity::finish);}},"sender-probe").start();}
 }
