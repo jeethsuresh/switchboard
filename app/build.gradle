@@ -2,12 +2,14 @@ apply plugin: 'com.android.application'
 android {
     namespace 'ca.jeeth.switchboard'
     compileSdk 36
+    buildFeatures { buildConfig true }
     defaultConfig {
         applicationId 'ca.jeeth.switchboard'
         minSdk 26
         targetSdk 35
-        versionCode 11
-        versionName '0.7.1'
+        versionCode 12
+        versionName '0.7.2'
+        buildConfigField 'String', 'RELEASE_DATE', '"' + java.time.LocalDate.now(java.time.ZoneOffset.UTC) + '"'
         testInstrumentationRunner project.findProperty('probeRunner') ?: 'ca.jeeth.switchboard.WatchNextProbe'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
